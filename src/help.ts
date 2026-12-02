@@ -67,7 +67,8 @@ export function helpEmbed(info: HelpInfo, opts: { isOwner: boolean; shared: bool
         "`/recap show player: match:` · a recap of any recent match, anyone's: pick someone, type a Riot ID (Name#TAG) or a Discord name, then pick the match from their recent ones (or type 1 = latest, up to 10). Pings nobody.",
         "`/recap trigger mode:` · `presence` while Discord shows you playing; `poll` every 20 min if you hide your activity.",
         "`/recap list` · who gets recaps.",
-        "`/praise player: match:` · `/blame player: match:` · crown the MVP or roast the bottom frag of a match (yours unless you pick someone), among your squad: the people in your voice channel, or everyone on the bot. After a match with two or more of you, the bot does both by itself.",
+        "`/blame player:` · `/praise player:` · judge someone on your latest match together: top frag, mid or bottom frag, with a line to match.",
+        "`/blame` · `/praise` with no player · roast your squad's bottom frag or crown its MVP (the people in your voice channel, or everyone on the bot). After a match with two or more of you, the bot does both by itself.",
       ].join("\n"),
     });
   }

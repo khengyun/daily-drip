@@ -14,7 +14,7 @@ import satori from "satori";
 import type { CatalogNames } from "../catalog.ts";
 import type { MatchRecap, RecapPlayer } from "../recap.ts";
 import { teamByAcs, teamResult } from "../recap.ts";
-import type { Captions, Verdict } from "../verdict.ts";
+import type { Captions, Judgement, Verdict } from "../verdict.ts";
 import type { RrState } from "./recapMessage.ts";
 import { queueName } from "./recapMessage.ts";
 
@@ -516,6 +516,113 @@ export function verdictTree(input: VerdictCardInput): Node {
 export async function renderVerdictCard(input: VerdictCardInput): Promise<Uint8Array> {
   const [loadedFonts] = await Promise.all([fonts(), wasm()]);
   const svg0 = await satori(verdictTree(input) as never, { width: VERDICT_WIDTH, fonts: loadedFonts, loadAdditionalAsset: loadGlyphs() as never });
+  const height = Number(svg0.match(/height="(\d+(?:\.\d+)?)"/)?.[1] ?? 700);
+  return new Resvg(compose(svg0, VERDICT_WIDTH, height, input.art?.map ?? null), { background: T.ground }).render().asPng();
+}
+
+// ---------- the judgement card (/blame player, /praise player) ----------
+
+export interface JudgementCardInput {
+  judgement: Judgement;
+  line: string;
+  names: CatalogNames | null;
+  riotNames?: Record<string, string>;
+  art?: CardArt;
+}
+
+export function judgementTree(input: JudgementCardInput): Node {
+  const { judgement: j, names, art } = input;
+  const p = j.target;
+  const map = j.recap.mapName ?? names?.maps[j.recap.mapId] ?? names?.maps[j.recap.mapId.toLowerCase()] ?? "Unknown map";
+  const mine = j.recap.teams.find((t) => t.teamId === p.teamId);
+  const theirs = j.recap.teams.find((t) => t.teamId !== p.teamId);
+  const agentName = (x: RecapPlayer) => names?.agents[x.agentId] ?? "Agent";
+  const nameOf = (x: RecapPlayer) => ((x.riotName ?? input.riotNames?.[x.puuid] ?? agentName(x)).split("#")[0] ?? "").slice(0, 18);
+  const look = {
+    top: { label: "Top frag", emoji: "👑", color: T.halo1, panel: { backgroundImage: `linear-gradient(160deg, ${T.halo1}33, ${T.halo2}1f 45%, ${T.glassFillStrong} 80%)`, border: `1px solid ${T.halo1}66`, boxShadow: T.haloGlow } },
+    mid: { label: "Mid", emoji: "😐", color: T.accent, panel: { backgroundColor: T.glassFillStrong, border: `1px solid ${T.glassEdge}`, boxShadow: T.glassFloat } },
+    bottom: { label: "Bottom frag", emoji: "💀", color: T.danger, panel: { backgroundColor: T.dangerSoft, border: `1px solid ${T.danger}55`, boxShadow: T.glassFloat } },
+  }[j.standing];
+  const inner = VERDICT_WIDTH - 2 * PAD;
+  const ladderWidth = 360;
+  const panelWidth = inner - 24 - ladderWidth - 2 * 28 - 2 - 2 * 20 - 2;
+  const stat = (label: string, value: string) => el("div", { flexDirection: "column", gap: 2 }, overline(label), el("div", { ...mono, fontSize: 26, fontWeight: 600, color: T.ink }, value));
+  const name = p.riotName ?? input.riotNames?.[p.puuid] ?? null;
+
+  const panel = el(
+    "div",
+    { width: panelWidth, flexDirection: "column", gap: 18, padding: 28, borderRadius: 26, ...look.panel },
+    el("div", { alignItems: "center", justifyContent: "space-between" },
+      el("div", { flexDirection: "column", gap: 4 },
+        el("div", { ...mono, fontSize: 22, fontWeight: 600, letterSpacing: 3, textTransform: "uppercase", color: look.color }, look.label),
+        el("div", { ...mono, fontSize: 16, color: T.inkMuted }, `#${j.place} of ${j.ranked.length} on the team · #${j.lobbyPlace} of ${j.recap.players.length} in the lobby`),
+      ),
+      el("div", { fontSize: 64 }, look.emoji),
+    ),
+    el("div", { alignItems: "center", gap: 22 },
+      agentIcon(art, p, 112, 24),
+      el("div", { flexDirection: "column", gap: 4 },
+        el("div", { fontFamily: "Bricolage", fontWeight: 800, fontSize: 44, color: T.ink, letterSpacing: -1 }, nameOf(p)),
+        el("div", { ...sans, fontSize: 20, color: T.inkMuted }, `${name?.includes("#") ? `#${name.split("#")[1]} · ` : ""}${agentName(p)}`),
+      ),
+    ),
+    el("div", { gap: 30 },
+      stat("ACS", String(p.acs ?? "—")),
+      stat("K/D/A", p.kills === null ? "—" : `${p.kills}/${p.deaths}/${p.assists}`),
+      stat("KAST", p.kast === null || p.kast === undefined ? "—" : `${p.kast}%`),
+      stat("ADR", String(p.adr ?? "—")),
+      stat("HS", p.hsPercent === null ? "—" : `${p.hsPercent}%`),
+    ),
+    el("div", { ...sans, fontSize: 24, lineHeight: 1.35, color: T.ink }, `“${input.line}”`),
+  );
+
+  const pointed = j.culprit ?? j.hero;
+  const ladder = el(
+    "div",
+    { width: ladderWidth, flexDirection: "column", gap: 6, padding: 20, borderRadius: 26, backgroundColor: T.glassFill, border: `1px solid ${T.glassEdge}` },
+    el("div", { marginBottom: 6 }, overline(j.ranked.length > 5 ? "The lobby, by ACS" : "The team, by ACS", T.ink)),
+    ...j.ranked.slice(0, 10).map((x, i) => {
+      const isTarget = x.puuid === p.puuid;
+      const isPointed = pointed?.puuid === x.puuid;
+      return el(
+        "div",
+        { alignItems: "center", gap: 10, padding: "6px 8px", borderRadius: 12, backgroundColor: isTarget ? `${look.color}24` : "transparent", border: isPointed ? `1px dashed ${T.danger}88` : "1px solid transparent" },
+        el("div", { ...mono, fontSize: 18, color: T.inkMuted, width: 26 }, `${i + 1}`),
+        agentIcon(art, x, 32, 8),
+        el("div", { ...sans, fontSize: 19, fontWeight: isTarget ? 600 : 400, color: isTarget ? look.color : T.ink, width: 180, overflow: "hidden", whiteSpace: "nowrap" }, nameOf(x)),
+        el("div", { ...mono, fontSize: 18, fontWeight: 600, color: T.ink, width: 50, justifyContent: "flex-end" }, String(x.acs ?? "—")),
+      );
+    }),
+  );
+
+  return el(
+    "div",
+    {
+      width: inner,
+      flexDirection: "column",
+      gap: 26,
+      padding: PAD,
+      backgroundImage: [
+        `radial-gradient(circle at 8% 0%, ${T.halo1}55 0%, transparent 38%)`,
+        `radial-gradient(circle at 30% 6%, ${T.halo2}40 0%, transparent 34%)`,
+        `radial-gradient(circle at 100% 100%, ${j.standing === "bottom" ? T.danger : T.spark}24 0%, transparent 40%)`,
+      ].join(", "),
+    },
+    el("div", { flexDirection: "column", gap: 6 },
+      overline(j.mode === "blame" ? "The blame" : "The praise", T.ink),
+      el("div", { alignItems: "baseline", gap: 16 },
+        el("div", { fontFamily: "Bricolage", fontWeight: 800, fontSize: 52, color: T.ink, letterSpacing: -1 }, map),
+        el("div", { ...sans, fontSize: 22, color: T.inkMuted }, [mine && theirs ? `${mine.roundsWon}–${theirs.roundsWon}` : "", queueName(j.recap.queue)].filter(Boolean).join("  ·  ")),
+      ),
+    ),
+    el("div", { gap: 24, alignItems: "flex-start" }, panel, ladder),
+    overline(`daily-drip · ranked by ACS, then KAST · match ${j.recap.matchId.slice(0, 8)}`, T.lineStrong),
+  );
+}
+
+export async function renderJudgementCard(input: JudgementCardInput): Promise<Uint8Array> {
+  const [loadedFonts] = await Promise.all([fonts(), wasm()]);
+  const svg0 = await satori(judgementTree(input) as never, { width: VERDICT_WIDTH, fonts: loadedFonts, loadAdditionalAsset: loadGlyphs() as never });
   const height = Number(svg0.match(/height="(\d+(?:\.\d+)?)"/)?.[1] ?? 700);
   return new Resvg(compose(svg0, VERDICT_WIDTH, height, input.art?.map ?? null), { background: T.ground }).render().asPng();
 }

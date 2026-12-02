@@ -10,15 +10,15 @@ import type { DiscordMessage } from "./notify/discord.ts";
 import type { RecapPlayer } from "./recap.ts";
 import type { MatchPicker } from "./matchPicker.ts";
 import { showChoices } from "./recapCommands.ts";
-import { findMatch, type LookupDeps, MAX_MATCH_NUMBER, parseMatchPick, type Person, resolvePlayer } from "./recapLookup.ts";
-import { type Captions, pickVerdict, type Verdict, type VerdictMode } from "./verdict.ts";
+import { findMatch, type LookupDeps, MAX_MATCH_NUMBER, type MatchPick, parseMatchPick, type Person, recentMatches, resolvePlayer, type Target } from "./recapLookup.ts";
+import { type Captions, type Judgement, judge, pickVerdict, type Verdict, type VerdictMode } from "./verdict.ts";
 
 const playerOption = (o: SlashCommandStringOption) =>
-  o.setName("player").setDescription("Whose match: someone on the bot, a Discord username, or a Riot ID (Name#TAG); empty = you").setAutocomplete(true).setMaxLength(100);
+  o.setName("player").setDescription("Who to judge: someone on the bot, a Discord username or a Riot ID; empty = the whole squad").setAutocomplete(true).setMaxLength(100);
 const matchOption = (o: SlashCommandStringOption) =>
   o.setName("match").setDescription(`Pick from their recent matches, or 1 = latest, up to ${MAX_MATCH_NUMBER}`).setAutocomplete(true).setMaxLength(40);
-export const praiseCommand = new SlashCommandBuilder().setName("praise").setDescription("Crown the MVP of a squad's match").addStringOption(playerOption).addStringOption(matchOption);
-export const blameCommand = new SlashCommandBuilder().setName("blame").setDescription("Roast the bottom frag of a squad's match").addStringOption(playerOption).addStringOption(matchOption);
+export const praiseCommand = new SlashCommandBuilder().setName("praise").setDescription("Praise someone for your latest match together, or crown your squad's MVP").addStringOption(playerOption).addStringOption(matchOption);
+export const blameCommand = new SlashCommandBuilder().setName("blame").setDescription("Blame someone for your latest match together, or roast your squad's bottom frag").addStringOption(playerOption).addStringOption(matchOption);
 
 export const VERDICT_FILE = "verdict.png";
 
@@ -48,6 +48,8 @@ export interface VerdictCommandDeps {
   voiceMates(userId: string): string[] | null;
   /** Captions, card and message for a verdict. */
   build(v: Verdict): Promise<DiscordMessage>;
+  /** Line, card and message for one player's judgement. */
+  buildJudgement(j: Judgement): Promise<DiscordMessage>;
   matchPicker?: MatchPicker;
 }
 
@@ -60,9 +62,15 @@ export async function handleVerdictCommand(i: ChatInputCommandInteraction, mode:
       return;
     }
     const people = deps.people();
-    const target = await resolvePlayer(i.options.getString("player"), i.user.id, people, deps.lookup.henrik);
+    const playerInput = i.options.getString("player");
+    const target = await resolvePlayer(playerInput, i.user.id, people, deps.lookup.henrik);
     if (!target.ok) {
       await i.editReply({ content: target.reason, allowedMentions: { parse: [] } });
+      return;
+    }
+    // A named player is judged on their own, in the newest match they played with the caller.
+    if (playerInput?.trim() && (mode === "praise" || mode === "blame")) {
+      await judgePlayer(i, mode, target.value, i.options.getString("match") ? pick.value : null, people, deps);
       return;
     }
     const found = await findMatch(target.value, pick.value, deps.lookup);
@@ -85,6 +93,64 @@ export async function handleVerdictCommand(i: ChatInputCommandInteraction, mode:
     log.warn(`/${mode} failed`, { error: err });
     await i.editReply({ content: redact(`Couldn't judge that match: ${err instanceof Error ? err.message : String(err)}`), allowedMentions: { parse: [] } });
   }
+}
+
+/** The newest match in both players' recent histories (10 each), newest first by the caller's list. */
+export async function matchTogether(caller: Target, target: Target, deps: LookupDeps): Promise<string | null> {
+  const [mine, theirs] = await Promise.all([recentMatches(caller, MAX_MATCH_NUMBER, deps), recentMatches(target, MAX_MATCH_NUMBER, deps)]);
+  const ids = new Set(theirs.map((m) => m.matchId));
+  return mine.find((m) => ids.has(m.matchId))?.matchId ?? null;
+}
+
+/** /blame player, /praise player: where they placed in a match, and a line for it. */
+async function judgePlayer(i: ChatInputCommandInteraction, mode: "praise" | "blame", target: Target, pick: MatchPick | null, people: Person[], deps: VerdictCommandDeps): Promise<void> {
+  const targetPuuid = target.kind === "person" ? target.person.puuid : target.account.puuid;
+  const me = people.find((p) => p.discordUserId === i.user.id);
+  let chosen = pick;
+  let together = false;
+  if (!chosen) {
+    if (me && me.puuid !== targetPuuid) {
+      const id = await matchTogether({ kind: "person", person: me }, target, deps.lookup);
+      if (!id) {
+        await i.editReply({ content: "You haven't played together in either of your last 10 matches. Pick a match with `match:`.", allowedMentions: { parse: [] } });
+        return;
+      }
+      chosen = { matchId: id };
+      together = true;
+    } else {
+      chosen = { n: 1 };
+    }
+  }
+  const found = await findMatch(target, chosen, deps.lookup);
+  if (!found.ok) {
+    await i.editReply({ content: found.reason, allowedMentions: { parse: [] } });
+    return;
+  }
+  const j = judge(found.value.recap, targetPuuid, mode);
+  if (!j) {
+    await i.editReply({ content: "They weren't in that match.", allowedMentions: { parse: [] } });
+    return;
+  }
+  const message = await deps.buildJudgement(j);
+  const which = together ? "Your latest match together" : "matchId" in chosen ? `Match ${chosen.matchId.slice(0, 8)}` : chosen.n === 1 ? "Their latest match" : `Match ${chosen.n} back`;
+  await i.editReply({ ...message, content: `-# ${which}\n${message.content}` });
+}
+
+const STANDING_WORDS = { top: "top frag", mid: "mid", bottom: "bottom frag" } as const;
+export const JUDGEMENT_FILE = "judgement.png";
+
+/** The judgement post: the verdict in a line, pinging the judged player when the bot knows them, and the card. */
+export function judgementMessage(j: Judgement, line: string, png: Uint8Array | null, discordIds: Record<string, string>, nameOf: (p: RecapPlayer) => string): DiscordMessage {
+  const id = discordIds[j.target.puuid];
+  const who = id ? `<@${id}> (**${escapeMarkdown(nameOf(j.target))}**)` : `**${escapeMarkdown(nameOf(j.target))}**`;
+  const icon = { top: "👑", mid: "😐", bottom: "💀" }[j.standing];
+  const head = `${icon} **${j.mode === "blame" ? "Blame" : "Praise"}** · ${who} · ${STANDING_WORDS[j.standing]} (#${j.place} of ${j.ranked.length})`;
+  return {
+    content: `${head}\n> ${escapeMarkdown(line)}`,
+    embeds: png ? [{ color: j.standing === "top" ? 0xfab387 : j.standing === "bottom" ? 0xf38ba8 : 0xcba6f7, image: { url: `attachment://${JUDGEMENT_FILE}` } }] : [],
+    allowedMentions: { users: id ? [id] : [] },
+    ...(png ? { files: [{ attachment: Buffer.from(png), name: JUDGEMENT_FILE }] } : {}),
+  };
 }
 
 export function listenForVerdictCommands(client: Client, deps: VerdictCommandDeps): void {

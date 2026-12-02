@@ -20,14 +20,14 @@ import type { Notifier } from "./notify/notifier.ts";
 import { postShop } from "./post.ts";
 import { createCoach } from "./coach.ts";
 import { createGemini, DEFAULT_GEMINI_MODELS } from "./gemini.ts";
-import { loadArt, renderRecapCard, renderVerdictCard } from "./notify/recapCard.ts";
+import { loadArt, renderJudgementCard, renderRecapCard, renderVerdictCard } from "./notify/recapCard.ts";
 import type { RecapInput } from "./notify/recapMessage.ts";
 import { createRecapCommands, listenForRecapCommands, recapCommand } from "./recapCommands.ts";
 import { createMatchPicker } from "./matchPicker.ts";
 import { createMatchCache, type Person } from "./recapLookup.ts";
 import type { RecapPlayer } from "./recap.ts";
-import { type Captions, cannedCaptions, captions, pickVerdict, type Verdict } from "./verdict.ts";
-import { blameCommand, listenForVerdictCommands, praiseCommand, verdictMessage } from "./verdictCommands.ts";
+import { type Captions, cannedCaptions, cannedJudgement, captions, type Judgement, judgementLine, pickVerdict, type Verdict } from "./verdict.ts";
+import { blameCommand, judgementMessage, listenForVerdictCommands, praiseCommand, verdictMessage } from "./verdictCommands.ts";
 import { createRecapPoller, type PdApi } from "./recapPoll.ts";
 import { createRecapScheduler, isPlayingValorant } from "./recapScheduler.ts";
 import { authenticate } from "./riot/auth.ts";
@@ -400,7 +400,24 @@ function startRecaps() {
     if (!g || !channelId) return null;
     return [...g.voiceStates.cache.values()].filter((s) => s.channelId === channelId).map((s) => s.id);
   };
-  listenForVerdictCommands(client, { people, lookup, voiceMates, build: buildVerdict, matchPicker });
+  const buildJudgement = async (j: Judgement): Promise<DiscordMessage> => {
+    const known = people();
+    const inMatch = known.filter((p) => j.recap.players.some((x) => x.puuid === p.puuid));
+    const discordIds = Object.fromEntries(inMatch.map((p) => [p.puuid, p.discordUserId]));
+    const riotNames = Object.fromEntries(inMatch.flatMap((p) => (p.riotName ? [[p.puuid, p.riotName]] : [])));
+    const names = catalog?.names ?? null;
+    const nameOf = (p: RecapPlayer) => (p.riotName ?? riotNames[p.puuid] ?? names?.agents[p.agentId] ?? "Player").split("#")[0] as string;
+    const line = await Promise.race([judgementLine(j, names, nameOf, gemini), new Promise<string>((resolve) => setTimeout(() => resolve(cannedJudgement(j, nameOf)), 40_000))]);
+    const png = await Promise.race([
+      (async () => renderJudgementCard({ judgement: j, line, names, riotNames, art: await loadArt(j.recap, names) }))(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 30_000)),
+    ]).catch((err: unknown) => {
+      log.warn("judgement card failed; posting the text", { error: err });
+      return null;
+    });
+    return judgementMessage(j, line, png, discordIds, nameOf);
+  };
+  listenForVerdictCommands(client, { people, lookup, voiceMates, build: buildVerdict, buildJudgement, matchPicker });
 
   // Presence decides when to poll. Seed it from who is playing right now, then follow the updates.
   const guild = client.guilds.cache.get(config.DISCORD_GUILD_ID);

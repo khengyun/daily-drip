@@ -122,3 +122,137 @@ export async function captions(v: Verdict, names: CatalogNames | null, nameOf: (
     return canned;
   }
 }
+
+// ---------- judging one player: /blame player, /praise player ----------
+
+export type Standing = "top" | "mid" | "bottom";
+
+export interface Judgement {
+  mode: "praise" | "blame";
+  recap: MatchRecap;
+  target: RecapPlayer;
+  /** Who they're ranked against: their team (best first), or the whole lobby in modes without teams. */
+  ranked: RecapPlayer[];
+  /** 1-based place in `ranked`, and in the whole lobby. */
+  place: number;
+  lobbyPlace: number;
+  standing: Standing;
+  /** Blame on a top frag points here instead: their team's bottom frag. */
+  culprit: RecapPlayer | null;
+  /** Praise on a bottom frag points here instead: their team's top frag. */
+  hero: RecapPlayer | null;
+}
+
+/** Where `puuid` placed in that match: top frag, bottom frag, or mid, within their team. */
+export function judge(recap: MatchRecap, puuid: string, mode: "praise" | "blame"): Judgement | null {
+  const target = recap.players.find((p) => p.puuid === puuid);
+  if (!target) return null;
+  const team = recap.players.filter((p) => p.teamId === target.teamId);
+  // Deathmatch puts everyone on their own team: rank the lobby instead.
+  const ranked = rank(team.length >= 3 ? team : recap.players);
+  const lobby = rank(recap.players);
+  const place = ranked.findIndex((p) => p.puuid === puuid) + 1;
+  const standing: Standing = place === 1 ? "top" : place === ranked.length ? "bottom" : "mid";
+  const last = ranked[ranked.length - 1] ?? null;
+  return {
+    mode,
+    recap,
+    target,
+    ranked,
+    place,
+    lobbyPlace: lobby.findIndex((p) => p.puuid === puuid) + 1,
+    standing,
+    culprit: mode === "blame" && standing === "top" && last && last.puuid !== puuid ? last : null,
+    hero: mode === "praise" && standing === "bottom" && ranked[0] && ranked[0].puuid !== puuid ? ranked[0] : null,
+  };
+}
+
+const JUDGED: Record<"praise" | "blame", Record<Standing, string[]>> = {
+  blame: {
+    bottom: [
+      "Guilty as charged: {name} bottom-fragged with {acs} ACS. {kda}. No further questions.",
+      "{name} went {kda}. The enemy team would like to thank them for their service.",
+      "{name}, {acs} ACS. The crosshair was decorative.",
+    ],
+    mid: [
+      "{name} wasn't the problem. Wasn't the solution either: {acs} ACS, perfectly mid.",
+      "Can't fully blame {name}: #{place} of {of}, {kda}. Aggressively average.",
+      "{name} hid in the middle of the scoreboard ({acs} ACS) and hoped nobody would notice.",
+    ],
+    top: [
+      "Objection! {name} top-fragged with {acs} ACS. The real culprit is {other}.",
+      "You can't blame {name}: {kda}, #1 on the team. Look at {other} instead.",
+      "{name} carried with {acs} ACS. Blame denied; {other} has some explaining to do.",
+    ],
+  },
+  praise: {
+    top: [
+      "{name} put the team on their back: {acs} ACS, #1 on the team. Diff.",
+      "All hail {name}: {kda}, top frag. The rest were spectators.",
+      "{name} was playing a different game: {acs} ACS.",
+    ],
+    mid: [
+      "{name} showed up and did their job: {acs} ACS, #{place} of {of}. Solid. Not legendary, solid.",
+      "A respectable {kda} from {name}. Their mum would be proud. Probably.",
+      "{name}: middle of the pack, {acs} ACS. Participation trophy, polished.",
+    ],
+    bottom: [
+      "We looked for something to praise about {name}. {kda}. They had nice crosshair colours, presumably.",
+      "{name} bottom-fragged ({acs} ACS), but they believed. Credit to {other} for the carry.",
+      "Praise for {name}: they never gave up. The scoreboard did ({acs} ACS).",
+    ],
+  },
+};
+
+function judgedFill(template: string, j: Judgement, nameOf: (p: RecapPlayer) => string): string {
+  const p = j.target;
+  const kda = p.kills === null ? "no stats" : `${p.kills}/${p.deaths}/${p.assists}`;
+  const other = j.culprit ?? j.hero;
+  return template
+    .replaceAll("{name}", nameOf(p))
+    .replaceAll("{acs}", String(p.acs ?? "?"))
+    .replaceAll("{kda}", kda)
+    .replaceAll("{place}", String(j.place))
+    .replaceAll("{of}", String(j.ranked.length))
+    .replaceAll("{other}", other ? nameOf(other) : "the rest of the team");
+}
+
+/** A built-in line for the judgement, the same one for a given match and player. */
+export function cannedJudgement(j: Judgement, nameOf: (p: RecapPlayer) => string): string {
+  const lines = JUDGED[j.mode][j.standing];
+  let h = 0;
+  for (const c of j.recap.matchId + j.target.puuid) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return judgedFill(lines[h % lines.length] as string, j, nameOf);
+}
+
+/** The prompt for Gemini's line: numbers, agents and places only; the judged player is {name}, the other {other}. */
+export function judgementPrompt(j: Judgement, names: CatalogNames | null): string {
+  const p = j.target;
+  const what =
+    j.mode === "blame"
+      ? { bottom: "They bottom-fragged: roast them, good-naturedly.", mid: "They were mid: tease them for being average; not really the problem.", top: "They top-fragged: refuse to blame them, and point at {other} (their team's bottom frag) instead." }[j.standing]
+      : { top: "They top-fragged: over-the-top hype.", mid: "They were mid: a backhanded compliment.", bottom: "They bottom-fragged: a mock-desperate search for something to praise, crediting {other} (their top frag) for the carry." }[j.standing];
+  return [
+    `A friend asked their Discord bot to ${j.mode} a teammate after a VALORANT match. Write one meme-style line about them.`,
+    what,
+    "Rules: at most 160 characters; quote at least one of their numbers; write {name} (the literal placeholder) for them and {other} for the other player;",
+    "never mention appearance, identity, nationality or anything outside the game; no slurs, no swearing at the player.",
+    `${names?.agents[p.agentId] ?? "unknown agent"}, K/D/A ${p.kills}/${p.deaths}/${p.assists}, ACS ${p.acs}, ADR ${p.adr}, HS ${p.hsPercent}%, KAST ${p.kast ?? "n/a"}%, first kills ${p.firstKills ?? "n/a"}, first deaths ${p.firstDeaths ?? "n/a"}, aces ${p.aces ?? 0}.`,
+    `Place: #${j.place} of ${j.ranked.length} on their team by ACS, #${j.lobbyPlace} of ${j.recap.players.length} in the lobby.`,
+  ].join("\n");
+}
+
+/** Gemini's line when there is one, else (or when it fails) a built-in one. */
+export async function judgementLine(j: Judgement, names: CatalogNames | null, nameOf: (p: RecapPlayer) => string, gemini: Gemini | null): Promise<string> {
+  const canned = cannedJudgement(j, nameOf);
+  if (!gemini) return canned;
+  try {
+    const answer = (await gemini.json(judgementPrompt(j, names), { type: "OBJECT", properties: { line: { type: "STRING" } }, required: ["line"] }, { temperature: 1, what: `${j.mode} line` })) as { line?: unknown };
+    if (typeof answer.line !== "string" || !answer.line.trim()) return canned;
+    const other = j.culprit ?? j.hero;
+    return answer.line.trim().replaceAll("{name}", nameOf(j.target)).replaceAll("{other}", other ? nameOf(other) : "the rest of the team").slice(0, 220);
+  } catch (err) {
+    log.warn("judgement line from Gemini failed; using a built-in one", { error: err });
+    return canned;
+  }
+}
