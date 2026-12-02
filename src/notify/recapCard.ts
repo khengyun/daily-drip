@@ -7,10 +7,12 @@
 // turbulence filter, which Satori can't express; resvg (WebAssembly) rasterises it to PNG. Discord
 // can't show SVG inline, so the PNG is what gets posted.
 
-import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import satori from "satori";
+import { log } from "../log.ts";
 import type { CatalogNames } from "../catalog.ts";
 import type { MatchRecap, RecapPlayer } from "../recap.ts";
 import { teamByAcs, teamResult } from "../recap.ts";
@@ -189,23 +191,82 @@ export function loadGlyphs(fetchFn: typeof fetch = fetch) {
 
 // ---------- images ----------
 
-const imageCache = new Map<string, string | null>();
+const imageCache = new Map<string, string>();
+/** URL -> when a failed download may be tried again. A failure isn't remembered for long: a timeout
+ * while a card fetched ten images at once left an agent icon blank on every card until a restart. */
+const imageFailed = new Map<string, number>();
+export const IMAGE_RETRY_AFTER_MS = 5 * 60_000;
 
-/** An image URL as a data URI, cached for the process; null if it can't be fetched. */
-export async function fetchImage(url: string | undefined, fetchFn: typeof fetch = fetch): Promise<string | null> {
+/**
+ * Where downloaded images are kept on disk, so they survive restarts and a slow valorant-api.com:
+ * the data volume (never in the repo: they're Riot's images). ART_DIR overrides it; "" turns it off.
+ */
+let artDir = process.env.ART_DIR ?? "data/art";
+
+/** Where images are kept on disk; "" keeps them in memory only (tests). */
+export function setArtDir(dir: string): void {
+  artDir = dir;
+}
+
+function artPath(url: string): string | null {
+  return artDir ? join(artDir, `${createHash("sha256").update(url).digest("hex").slice(0, 32)}.txt`) : null;
+}
+
+/** Forget what's in memory (tests: as after a restart). */
+export function forgetImages(): void {
+  imageCache.clear();
+  imageFailed.clear();
+}
+
+/**
+ * An image URL as a data URI: from memory, else from disk, else downloaded (tried twice) and kept on
+ * disk and in memory. Null if it can't be had; a failure is retried after a few minutes.
+ */
+export async function fetchImage(url: string | undefined, fetchFn: typeof fetch = fetch, now: () => number = Date.now): Promise<string | null> {
   if (!url) return null;
-  if (imageCache.has(url)) return imageCache.get(url) ?? null;
-  try {
-    const res = await fetchFn(url, { signal: AbortSignal.timeout(8000) });
-    if (!res.ok) throw new Error(String(res.status));
-    const type = res.headers.get("content-type") ?? "image/png";
-    const data = `data:${type};base64,${Buffer.from(await res.arrayBuffer()).toString("base64")}`;
-    imageCache.set(url, data);
-    return data;
-  } catch {
-    imageCache.set(url, null);
-    return null;
+  const hit = imageCache.get(url);
+  if (hit) return hit;
+  const path = artPath(url);
+  const stored = path ? await readFile(path, "utf8").catch(() => null) : null;
+  if (stored?.startsWith("data:")) {
+    imageCache.set(url, stored);
+    return stored;
   }
+  if ((imageFailed.get(url) ?? 0) > now()) return null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const res = await fetchFn(url, { signal: AbortSignal.timeout(8000) });
+      if (!res.ok) throw new Error(String(res.status));
+      const type = res.headers.get("content-type") ?? "image/png";
+      const data = `data:${type};base64,${Buffer.from(await res.arrayBuffer()).toString("base64")}`;
+      imageCache.set(url, data);
+      imageFailed.delete(url);
+      if (path) {
+        await mkdir(artDir, { recursive: true }).catch(() => {});
+        await writeFile(path, data).catch((err: unknown) => log.warn("could not keep an image on disk", { error: err }));
+      }
+      return data;
+    } catch {
+      // One more try, then leave it for a while.
+    }
+  }
+  imageFailed.set(url, now() + IMAGE_RETRY_AFTER_MS);
+  return null;
+}
+
+/**
+ * Every agent icon and map splash the catalog names, downloaded ahead of time (four at a time), so
+ * cards never wait on valorant-api.com. Ones already on disk are skipped. Returns how many it has.
+ */
+export async function warmArt(names: CatalogNames | null, fetchFn: typeof fetch = fetch): Promise<{ have: number; of: number }> {
+  const urls = [...new Set([...Object.values(names?.agentIcons ?? {}), ...Object.values(names?.mapArt ?? {})])];
+  const queue = [...urls];
+  let have = 0;
+  const worker = async () => {
+    for (let url = queue.shift(); url; url = queue.shift()) if (await fetchImage(url, fetchFn)) have++;
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  return { have, of: urls.length };
 }
 
 /** The map backdrop and every agent's icon in the match. Missing ones are left out, never fatal. */

@@ -24,7 +24,7 @@ import { postShop } from "./post.ts";
 import { createCoach } from "./coach.ts";
 import { setStrings } from "./strings.ts";
 import { createGemini, DEFAULT_GEMINI_MODELS } from "./gemini.ts";
-import { loadArt, renderJudgementCard, renderRecapCard, renderVerdictCard, setLegendText } from "./notify/recapCard.ts";
+import { loadArt, renderJudgementCard, renderRecapCard, renderVerdictCard, setLegendText, warmArt } from "./notify/recapCard.ts";
 import type { RecapInput } from "./notify/recapMessage.ts";
 import { createRecapCommands, listenForRecapCommands, type RecapActions, recapCommand } from "./recapCommands.ts";
 import { createMatchPicker } from "./matchPicker.ts";
@@ -58,9 +58,16 @@ const save = (s: typeof state) => saveState(s);
 // The catalog also fills in links on shops saved before links existed (withLinks).
 let catalog = await loadCatalog();
 let skinList = storeSkins(catalog);
+// The cards' agent icons and map splashes, downloaded ahead of time and kept on the data volume.
+const warmCardArt = () =>
+  void warmArt(catalog?.names ?? null)
+    .then(({ have, of }) => log.info("card art ready", { have, of }))
+    .catch((err: unknown) => log.warn("could not download the card art", { error: err }));
+warmCardArt();
 const reloadSkinList = async () => {
   catalog = await loadCatalog();
   skinList = storeSkins(catalog);
+  warmCardArt();
 };
 
 const shopDeps: ShopDeps = {

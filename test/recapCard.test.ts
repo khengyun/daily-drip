@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import type { CatalogNames } from "../src/catalog.ts";
-import { cardTree, emojiCode, extras, legendTree, loadArt, loadGlyphs, renderRecapCard, setLegendText } from "../src/notify/recapCard.ts";
+import { mkdtemp, readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cardTree, emojiCode, extras, fetchImage, forgetImages, IMAGE_RETRY_AFTER_MS, legendTree, loadArt, loadGlyphs, renderRecapCard, setArtDir, setLegendText, warmArt } from "../src/notify/recapCard.ts";
+
+// Images stay in memory in these tests, unless one sets a folder of its own.
+setArtDir("");
 import type { MatchRecap, RecapPlayer } from "../src/recap.ts";
 
 const JETT = "add6443a-41bd-e414-f6ad-e58d267f4e95";
@@ -108,4 +114,45 @@ test("the legend's words come from the owner's lines file when it has them; the 
     setLegendText(null);
   }
   expect(text(legendTree())).toContain("How to read the cards");
+});
+
+test("a failed image is tried again: once at once, then after a few minutes, not never (nicky's blank Clove)", async () => {
+  let calls = 0;
+  let t = 0;
+  let up = false;
+  const flaky = (async () => (calls++, up ? new Response(new Uint8Array([1, 2]), { headers: { "content-type": "image/png" } }) : new Response("busy", { status: 503 }))) as unknown as typeof fetch;
+  const url = "https://example.test/clove-icon.png";
+  expect(await fetchImage(url, flaky, () => t)).toBeNull();
+  expect(calls).toBe(2);
+  // Within the wait it isn't asked again; after it, it is, and a success is kept.
+  expect(await fetchImage(url, flaky, () => t)).toBeNull();
+  expect(calls).toBe(2);
+  up = true;
+  t = IMAGE_RETRY_AFTER_MS + 1;
+  expect(await fetchImage(url, flaky, () => t)).toBe("data:image/png;base64,AQI=");
+  expect(await fetchImage(url, flaky, () => t)).toBe("data:image/png;base64,AQI=");
+  expect(calls).toBe(3);
+});
+
+test("images are kept on disk: after a restart they come from there, not the network; warmArt fetches them all ahead", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "art-"));
+  try {
+    setArtDir(dir);
+    forgetImages();
+    let calls = 0;
+    const net = (async () => (calls++, new Response(new Uint8Array([7]), { headers: { "content-type": "image/png" } }))) as unknown as typeof fetch;
+    const art = { ...names, agentIcons: { a: "https://example.test/a.png", b: "https://example.test/b.png" }, mapArt: { m: "https://example.test/m.png" } };
+    expect(await warmArt(art, net)).toEqual({ have: 3, of: 3 });
+    expect(calls).toBe(3);
+    expect(await readdir(dir)).toHaveLength(3);
+    // A restart: memory is empty, the disk isn't; nothing is downloaded again.
+    forgetImages();
+    const down = (async () => (calls++, new Response("down", { status: 503 }))) as unknown as typeof fetch;
+    expect(await fetchImage("https://example.test/a.png", down)).toBe("data:image/png;base64,Bw==");
+    expect(await warmArt(art, down)).toEqual({ have: 3, of: 3 });
+    expect(calls).toBe(3);
+  } finally {
+    setArtDir("");
+    forgetImages();
+  }
 });
