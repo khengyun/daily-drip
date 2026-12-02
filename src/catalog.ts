@@ -19,7 +19,7 @@ export const AGENTS_URL = "https://valorant-api.com/v1/agents?isPlayableCharacte
 export const RANKS_URL = "https://valorant-api.com/v1/competitivetiers";
 export const DEFAULT_CATALOG_FILE = "data/catalog.json";
 /** Bump when the cached shape changes, so an older catalog.json is fetched again. */
-export const CATALOG_SCHEMA = 8;
+export const CATALOG_SCHEMA = 9;
 
 export interface GameVersion {
   version: string;
@@ -57,7 +57,14 @@ export interface CatalogNames {
   agentIcons?: Record<string, string>;
   /** Map splash URL, keyed like `maps`, for the recap card's backdrop. */
   mapArt?: Record<string, string>;
+  /** Weapon name by lowercase weapon UUID (Riot's match data names guns by UUID). */
+  weapons?: Record<string, string>;
+  /** Each agent's ability names by slot (grenade C, ability1 Q, ability2 E = signature, ultimate X), by lowercase agent UUID. */
+  abilities?: Record<string, Partial<Record<AbilitySlot, string>>>;
 }
+
+export type AbilitySlot = "grenade" | "ability1" | "ability2" | "ultimate";
+const SLOTS: Record<string, AbilitySlot> = { Grenade: "grenade", Ability1: "ability1", Ability2: "ability2", Ultimate: "ultimate" };
 
 /** A store skin for /wishlist autocomplete. */
 export interface StoreSkin {
@@ -212,7 +219,7 @@ export async function refreshCatalog(
       optional(AGENTS_URL, "agent names"),
       optional(RANKS_URL, "rank names"),
     ]);
-    const names = maps.data && agents.data && ranks.data ? buildNames(maps.data, agents.data, ranks.data) : null;
+    const names = maps.data && agents.data && ranks.data ? buildNames(maps.data, agents.data, ranks.data, weapons.data) : null;
     const entries = buildCatalogEntries(weapons.data, tiers.data, themes.data);
     // Only collections of store skins: the daily shop never offers the others.
     const collections = [...new Set(Object.values(entries.skins).flatMap((s) => (s.tier !== null && s.collection ? [s.collection] : [])))];
@@ -255,8 +262,13 @@ function isThirdPartyOutage(err: unknown): boolean {
 }
 
 /** valorant-api.com's maps, agents and competitive tiers -> the name tables recaps use. */
-export function buildNames(maps: unknown, agents: unknown, ranks: unknown): CatalogNames {
-  const names: CatalogNames = { maps: {}, agents: {}, ranks: {}, agentIcons: {}, mapArt: {} };
+export function buildNames(maps: unknown, agents: unknown, ranks: unknown, weapons?: unknown): CatalogNames {
+  const names: CatalogNames = { maps: {}, agents: {}, ranks: {}, agentIcons: {}, mapArt: {}, weapons: {}, abilities: {} };
+  for (const w of asArray(weapons)) {
+    const uuid = text(field(w, "uuid"));
+    const name = text(field(w, "displayName"));
+    if (uuid && name) (names.weapons as Record<string, string>)[uuid.toLowerCase()] = name;
+  }
   for (const map of asArray(maps)) {
     const name = text(field(map, "displayName"));
     if (!name) continue;
@@ -275,6 +287,13 @@ export function buildNames(maps: unknown, agents: unknown, ranks: unknown): Cata
     if (uuid && name) names.agents[uuid.toLowerCase()] = name;
     const icon = text(field(agent, "displayIconSmall")) ?? text(field(agent, "displayIcon"));
     if (uuid && icon) (names.agentIcons as Record<string, string>)[uuid.toLowerCase()] = icon;
+    const slots: Partial<Record<AbilitySlot, string>> = {};
+    for (const a of asArray(field(agent, "abilities"))) {
+      const slot = SLOTS[text(field(a, "slot")) ?? ""];
+      const abilityName = text(field(a, "displayName"));
+      if (slot && abilityName) slots[slot] = abilityName;
+    }
+    if (uuid && Object.keys(slots).length) (names.abilities as Record<string, Partial<Record<AbilitySlot, string>>>)[uuid.toLowerCase()] = slots;
   }
   // The newest episode's table; tier numbers are stable across episodes, names are "IRON 1".
   const newest = asArray(ranks).at(-1);

@@ -1,7 +1,7 @@
 // Praise and blame: after a match, the squad's best player (MVP) and worst (bottom frag), pinged,
 // with a one-liner each. The squad is the people the bot knows who played the match on the same
 // team (narrowed to a voice channel by the caller); with fewer than two of them, the whole team.
-// Ranked by ACS, then KAST, then kills minus deaths. Pure apart from the optional Gemini call.
+// Ranked by ACS, then KAST (as a tie-break only), then kills minus deaths. Pure apart from the optional Gemini call.
 
 import type { CatalogNames } from "./catalog.ts";
 import { type Gemini, GeminiAnswerError } from "./gemini.ts";
@@ -217,9 +217,26 @@ export function cannedCaptions(v: Verdict, nameOf: (p: RecapPlayer) => string, v
 
 // ---------- grounding: the facts Gemini may use ----------
 
+/** The player's significant abilities (signature and ultimate, by name) and money, as fact lines. */
+export function playerExtras(p: RecapPlayer, names: CatalogNames | null): string[] {
+  const out: string[] = [];
+  const ab = names?.abilities?.[p.agentId];
+  if (p.abilities) {
+    const sig = ab?.ability2 ?? "signature ability";
+    const ult = ab?.ultimate ?? "ultimate";
+    out.push(`Abilities used: ${sig} (their signature) ${p.abilities.ability2} times, ${ult} (their ultimate) ${p.abilities.ultimate} times.`);
+  }
+  const e = p.economy;
+  if (e) {
+    const gun = (w: string | null) => (w ? (names?.weapons?.[w] ?? w) : "nothing recorded");
+    out.push(`Money: ${e.avgSpent !== null ? `spent ${e.avgSpent} credits per round on average` : "spend unknown"}; most-held gun on pistol rounds ${gun(e.pistol)}, on eco rounds ${gun(e.eco)}, on buy rounds ${gun(e.buy)}.`);
+  }
+  return out;
+}
+
 const STANDING_TEXT: Record<Standing, string> = { top: "TOP FRAG", mid: "MID (neither top nor bottom frag)", bottom: "BOTTOM FRAG" };
 /** Game words that may stay in English whatever the language. */
-const GAME_WORDS = "ACS, K/D/A, KAST, ADR, HS, top frag, bot frag, carry, feed, clutch, ace, entry, diff, rank";
+const GAME_WORDS = "ACS, K/D/A, ADR, HS, top frag, bot frag, carry, feed, clutch, ace, entry, eco, pistol, buy, diff, rank, ult, and the agent, ability and weapon names";
 
 /**
  * Everything true about one player in one match, as Gemini's only source: the match and score, their
@@ -244,10 +261,11 @@ export function factSheet(recap: MatchRecap, player: RecapPlayer, names: Catalog
   const result = mine && theirs ? `${mine.won ? "won" : theirs.won ? "lost" : "drew"} ${mine.roundsWon}–${theirs.roundsWon}` : "unknown result";
   const text = [
     `Match: ${map}, ${recap.queue || "custom"}, ${recap.rounds} rounds, ${recap.lengthMinutes} min; their team ${result}.`,
-    `The player ({name}): ${agent(player)}, K/D/A ${n(player.kills)}/${n(player.deaths)}/${n(player.assists)}, ACS ${n(player.acs)}, ADR ${n(player.adr)}, HS ${n(player.hsPercent, "%")}, KAST ${n(player.kast, "%")}, first kills ${n(player.firstKills)}, first deaths ${n(player.firstDeaths)}, 4Ks ${n(player.fourKs)}, aces ${n(player.aces)}, plants ${n(player.plants)}, defuses ${n(player.defuses)}.`,
+    `The player ({name}): ${agent(player)}, K/D/A ${n(player.kills)}/${n(player.deaths)}/${n(player.assists)}, ACS ${n(player.acs)}, damage per round dealt ${n(player.adr)} and taken ${n(player.damageTaken)}, hits on head/body/legs ${n(player.hsPercent, "%")}/${n(player.bodyPercent, "%")}/${n(player.legPercent, "%")}, first kills ${n(player.firstKills)}, first deaths ${n(player.firstDeaths)}, 4Ks ${n(player.fourKs)}, aces ${n(player.aces)}, plants ${n(player.plants)}, defuses ${n(player.defuses)}, AFK rounds ${n(player.afkRounds)}.`,
+    ...playerExtras(player, names),
     `Their place by ACS: #${place} of ${ladder.length} on their team (${STANDING_TEXT[standing]}), #${lobbyPlace} of ${recap.players.length} in the lobby.`,
     `Their team, by ACS: ${ladder.map((p, i) => `#${i + 1} ${agent(p)}${p.puuid === player.puuid ? " (this player)" : ""} ${n(p.acs)} ACS ${n(p.kills)}/${n(p.deaths)}/${n(p.assists)}`).join("; ")}.`,
-    `Team averages: ACS ${n(avg((p) => p.acs))}, ADR ${n(avg((p) => p.adr))}, KAST ${n(avg((p) => p.kast), "%")}.`,
+    `Team averages: ACS ${n(avg((p) => p.acs))}, damage per round dealt ${n(avg((p) => p.adr))} and taken ${n(avg((p) => p.damageTaken))}, headshots ${n(avg((p) => p.hsPercent), "%")}.`,
   ].join("\n");
   return { text, numbers: new Set(text.match(/\d+/g) ?? []) };
 }
@@ -303,8 +321,12 @@ export function traits(recap: MatchRecap, p: RecapPlayer): string[] {
   if (p.hsPercent !== null && p.hsPercent >= 30) t.push("highHS");
   if ((p.firstDeaths ?? 0) >= 3) t.push("firstDeaths");
   if ((p.firstKills ?? 0) >= 3) t.push("entry");
-  if (p.kast !== undefined && p.kast !== null && p.kast < 65) t.push("lowKAST");
-  if (p.kast !== undefined && p.kast !== null && p.kast >= 80) t.push("highKAST");
+  const takenAvg = avg((x) => x.damageTaken);
+  if (p.damageTaken != null && takenAvg !== null && p.damageTaken >= takenAvg + 25) t.push("sponge");
+  if ((p.legPercent ?? 0) >= 15) t.push("legs");
+  if ((p.bodyPercent ?? 0) >= 85) t.push("bodyShots");
+  if (p.abilities && p.abilities.ultimate === 0) t.push("noUlt");
+  if ((p.afkRounds ?? 0) > 0) t.push("afk");
   if (p.deaths !== null && p.kills !== null && p.deaths >= p.kills + 5) t.push("manyDeaths");
   if (p.assists !== null && p.assists >= 10) t.push("assists");
   if ((p.aces ?? 0) > 0) t.push("ace");

@@ -1,7 +1,7 @@
 // A synthetic E11 match built on the field names spike S2 confirmed. No real players' data.
 
 import { expect, test } from "bun:test";
-import { addRoundStats, type RecapPlayer as RP, recapFromHenrikMatch, recapFromMatchDetails, teamByAcs, teamResult } from "../src/recap.ts";
+import { addRoundStats, economyOf, pistolRounds, type RecapPlayer as RP, recapFromHenrikMatch, recapFromMatchDetails, teamByAcs, teamResult } from "../src/recap.ts";
 
 const A = "aaaaaaaa-0000-0000-0000-00000000000a";
 const B = "bbbbbbbb-0000-0000-0000-00000000000b";
@@ -56,7 +56,8 @@ test("match info: id, map, queue (Riot's queueID key), start, length in minutes,
 
 test("the spec's formulas: ACS = score/rounds, HS% over every damage entry, ADR = damage/rounds", () => {
   const a = recapFromMatchDetails(match())?.players.find((p) => p.puuid === A);
-  // ACS 540/2 = 270. Shots: head 1+0+1 = 2, body 2+1+0 = 3, leg 0+1+0 = 1 -> 2/6 = 33%. Damage 324/2 = 162.
+  // ACS 540/2 = 270. Shots: head 1+0+1 = 2, body 2+1+0 = 3, leg 0+1+0 = 1 -> 2/6 = 33%, 3/6 = 50%, 1/6 = 17%.
+  // Damage 324/2 = 162; taken: C hit A for 80 -> 40 per round.
   expect(a).toEqual({
     puuid: A,
     riotName: "Tyler#0001",
@@ -70,7 +71,34 @@ test("the spec's formulas: ACS = score/rounds, HS% over every damage entry, ADR 
     acs: 270,
     hsPercent: 33,
     adr: 162,
+    bodyPercent: 50,
+    legPercent: 17,
+    damageTaken: 40,
+    abilities: null,
+    afkRounds: 0,
+    economy: null,
   });
+});
+
+test("ability casts, AFK rounds and money from Riot's match data; guns by pistol, eco and buy rounds", () => {
+  const m = match();
+  m.players[0] = { ...m.players[0], stats: { ...m.players[0]!.stats, abilityCasts: { grenadeCasts: 4, ability1Casts: 7, ability2Casts: 12, ultimateCasts: 3 } }, behaviorFactors: { afkRounds: 2 } } as never;
+  m.roundResults = Array.from({ length: 14 }, (_, r) => ({
+    playerStats: [{ subject: A, damage: [], economy: { spent: 1000 + r * 100, loadoutValue: r === 0 || r === 12 ? 800 : r % 3 === 0 ? 1500 : 4500, weapon: r === 0 || r === 12 ? "GHOST" : r % 3 === 0 ? "sheriff" : "vandal" } }],
+  })) as never;
+  const a = recapFromMatchDetails(m)!.players.find((p) => p.puuid === A)!;
+  expect(a.abilities).toEqual({ grenade: 4, ability1: 7, ability2: 12, ultimate: 3 });
+  expect(a.afkRounds).toBe(2);
+  // Spent 1000..2300 over 14 rounds: 1650 on average. Weapons are kept as Riot's lowercase UUIDs.
+  expect(a.economy).toEqual({ avgSpent: 1650, pistol: "ghost", eco: "sheriff", buy: "vandal" });
+});
+
+test("pistol rounds are the first of each half: 12-round halves, 4 in swiftplay", () => {
+  expect(pistolRounds("competitive")).toEqual([0, 12]);
+  expect(pistolRounds("swiftplay")).toEqual([0, 4]);
+  expect(pistolRounds("deathmatch")).toEqual([0]);
+  expect(economyOf([], "competitive")).toBeNull();
+  expect(economyOf([{ round: 0, loadout: 800, weapon: "Classic" }], "competitive", 2491)).toEqual({ avgSpent: 2491, pistol: "Classic", eco: null, buy: null });
 });
 
 test("no damage entries: HS% unknown, ADR 0; no stats at all: K/D/A and ACS unknown", () => {

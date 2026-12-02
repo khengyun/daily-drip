@@ -9,6 +9,7 @@ import { createGemini, type Gemini } from "./gemini.ts";
 import { log } from "./log.ts";
 import { type MatchRecap, type RecapPlayer, teamResult } from "./recap.ts";
 import { queueName } from "./notify/recapMessage.ts";
+import { playerExtras } from "./verdict.ts";
 
 const TIP_MAX = 280;
 
@@ -43,14 +44,17 @@ export function coachPrompt(recap: MatchRecap, tracked: string[], names: Catalog
       `K/D/A ${p.kills ?? "n/a"}/${p.deaths ?? "n/a"}/${p.assists ?? "n/a"}`,
       `ACS ${v(p.acs)}`,
       `ADR ${v(p.adr)}`,
-      `HS ${v(p.hsPercent, "%")}`,
-      `KAST ${v(p.kast, "%")}`,
+      `hits head/body/legs ${v(p.hsPercent, "%")}/${v(p.bodyPercent, "%")}/${v(p.legPercent, "%")}`,
+      `damage taken per round ${v(p.damageTaken)}`,
+      `AFK rounds ${v(p.afkRounds)}`,
       `first kills ${v(p.firstKills)}`,
       `first deaths ${v(p.firstDeaths)}`,
       `4Ks ${v(p.fourKs)}`,
       `aces ${v(p.aces)}`,
       `plants ${v(p.plants)}`,
       `defuses ${v(p.defuses)}`,
+      // For the coached players: their signature and ultimate by name, and their money.
+      ...(tracked.includes(p.puuid) ? playerExtras(p, names) : []),
     ]
       .filter(Boolean)
       .join(" | ");

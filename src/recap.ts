@@ -24,6 +24,17 @@ export interface RecapPlayer {
   hsPercent: number | null;
   /** Average damage per round, rounded. */
   adr: number | null;
+  /** Body and leg shots as a share of hits, like hsPercent. */
+  bodyPercent?: number | null;
+  legPercent?: number | null;
+  /** Average damage taken per round, rounded. */
+  damageTaken?: number | null;
+  /** Ability casts over the match, by slot (ability2 is the agent's signature, ultimate their ult). */
+  abilities?: { grenade: number; ability1: number; ability2: number; ultimate: number } | null;
+  /** Rounds the game marked them AFK. */
+  afkRounds?: number;
+  /** Money: average spent per round, and the gun they held most on pistol, eco and buy rounds (a name, or Riot's weapon UUID). */
+  economy?: { avgSpent: number | null; pistol: string | null; eco: string | null; buy: string | null } | null;
   // From the round-by-round kills (both sources have them; absent when a source sent none):
   /** KAST %: rounds with a kill, assist, survival or trade (killer killed within 5 s), rounded. */
   kast?: number | null;
@@ -132,6 +143,44 @@ export type TeamResult =
   /** Tracked players on both teams. */
   | { kind: "split"; score: string };
 
+/** One round of one player's money: what they spent, what they carried, and their main gun. */
+export interface RoundBuy {
+  round: number;
+  loadout: number;
+  weapon: string | null;
+  spent?: number;
+}
+
+/** Below this loadout value (not a pistol round), a round is an eco. */
+export const ECO_LOADOUT = 2500;
+
+/** The pistol rounds: the first of each half (competitive halves are 12 rounds, swiftplay 4). */
+export function pistolRounds(queue: string): number[] {
+  if (queue === "swiftplay") return [0, 4];
+  if (["competitive", "unrated", "premier", "newmap", ""].includes(queue)) return [0, 12];
+  return [0];
+}
+
+/** Average spend and the most-held gun per kind of round; null where there's nothing to say. */
+export function economyOf(buys: RoundBuy[], queue: string, avgSpent: number | null = null): RecapPlayer["economy"] {
+  if (buys.length === 0 && avgSpent === null) return null;
+  const pistols = pistolRounds(queue);
+  const favourite = (rounds: RoundBuy[]) => {
+    const counts = new Map<string, number>();
+    for (const r of rounds) if (r.weapon) counts.set(r.weapon, (counts.get(r.weapon) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  };
+  const spentRounds = buys.filter((b) => typeof b.spent === "number");
+  return {
+    avgSpent: avgSpent ?? (spentRounds.length ? Math.round(spentRounds.reduce((a, b) => a + (b.spent ?? 0), 0) / spentRounds.length) : null),
+    pistol: favourite(buys.filter((b) => pistols.includes(b.round))),
+    eco: favourite(buys.filter((b) => !pistols.includes(b.round) && b.loadout < ECO_LOADOUT)),
+    buy: favourite(buys.filter((b) => !pistols.includes(b.round) && b.loadout >= ECO_LOADOUT)),
+  };
+}
+
+const percent = (part: number, whole: number) => (whole > 0 ? Math.round((100 * part) / whole) : null);
+
 /** E11 -> MatchRecap. Returns null if the body isn't a match (no matchInfo or players). */
 export function recapFromMatchDetails(body: unknown): MatchRecap | null {
   const info = obj(field(body, "matchInfo"));
@@ -142,7 +191,9 @@ export function recapFromMatchDetails(body: unknown): MatchRecap | null {
   const roundResults = arr(field(body, "roundResults"));
   // Per player: shots and damage over every round's damage entries.
   const shots = new Map<string, { head: number; body: number; leg: number; damage: number }>();
-  for (const round of roundResults) {
+  const taken = new Map<string, number>();
+  const buys = new Map<string, RoundBuy[]>();
+  roundResults.forEach((round, r) => {
     for (const ps of arr(field(round, "playerStats"))) {
       const subject = str(field(ps, "subject"));
       if (!subject) continue;
@@ -152,10 +203,18 @@ export function recapFromMatchDetails(body: unknown): MatchRecap | null {
         total.body += num(field(d, "bodyshots"));
         total.leg += num(field(d, "legshots"));
         total.damage += num(field(d, "damage"));
+        const receiver = str(field(d, "receiver"));
+        if (receiver) taken.set(receiver, (taken.get(receiver) ?? 0) + num(field(d, "damage")));
       }
       shots.set(subject, total);
+      const econ = obj(field(ps, "economy"));
+      if (econ) {
+        const weapon = str(econ.weapon);
+        buys.set(subject, [...(buys.get(subject) ?? []), { round: r, loadout: num(econ.loadoutValue), weapon: weapon ? weapon.toLowerCase() : null, spent: num(econ.spent) }]);
+      }
     }
-  }
+  });
+  const queueId = str(info.queueID) ?? str(info.queueId) ?? "";
 
   const players: RecapPlayer[] = [];
   for (const p of rawPlayers) {
@@ -181,6 +240,12 @@ export function recapFromMatchDetails(body: unknown): MatchRecap | null {
       acs: stats ? Math.round(num(stats.score) / rounds) : null,
       hsPercent: s && hits > 0 ? Math.round((100 * s.head) / hits) : null,
       adr: s ? Math.round(s.damage / rounds) : null,
+      bodyPercent: s ? percent(s.body, hits) : null,
+      legPercent: s ? percent(s.leg, hits) : null,
+      damageTaken: roundResults.length ? Math.round((taken.get(puuid) ?? 0) / rounds) : null,
+      abilities: abilityCasts(obj(stats?.abilityCasts), "grenadeCasts", "ability1Casts", "ability2Casts", "ultimateCasts"),
+      afkRounds: num(field(field(p, "behaviorFactors"), "afkRounds")),
+      economy: economyOf(buys.get(puuid) ?? [], queueId),
     });
   }
 
@@ -209,7 +274,7 @@ export function recapFromMatchDetails(body: unknown): MatchRecap | null {
     matchId,
     mapId: str(info.mapId) ?? "",
     // S2: the key is "queueID"; accept "queueId" too in case Riot normalises it.
-    queue: str(info.queueID) ?? str(info.queueId) ?? "",
+    queue: queueId,
     startedAt: new Date(num(info.gameStartMillis)).toISOString(),
     lengthMinutes: Math.round(num(info.gameLengthMillis) / 60_000),
     completed: info.isCompleted === true,
@@ -230,6 +295,16 @@ export function recapFromHenrikMatch(match: unknown): MatchRecap | null {
   const rawPlayers = arr(field(match, "players"));
   if (!meta || !matchId || rawPlayers.length === 0) return null;
   const rounds = arr(field(match, "rounds")).length;
+  // Per round, each player's loadout and main gun (HenrikDev names the gun).
+  const henrikBuys = new Map<string, RoundBuy[]>();
+  arr(field(match, "rounds")).forEach((round, r) => {
+    for (const st of arr(field(round, "stats"))) {
+      const puuid = str(field(field(st, "player"), "puuid"));
+      const econ = obj(field(st, "economy"));
+      if (!puuid || !econ) continue;
+      henrikBuys.set(puuid, [...(henrikBuys.get(puuid) ?? []), { round: r, loadout: num(econ.loadout_value), weapon: str(field(econ.weapon, "name")) }]);
+    }
+  });
   const players = rawPlayers.flatMap((p): RecapPlayer[] => {
     const puuid = str(field(p, "puuid"));
     if (!puuid) return [];
@@ -254,6 +329,16 @@ export function recapFromHenrikMatch(match: unknown): MatchRecap | null {
         acs: stats ? Math.round(num(stats.score) / perRound) : null,
         hsPercent: hits > 0 ? Math.round((100 * head) / hits) : null,
         adr: stats ? Math.round(num(damage ? damage.dealt : stats.damage) / perRound) : null,
+        bodyPercent: percent(num(stats?.bodyshots), hits),
+        legPercent: percent(num(stats?.legshots), hits),
+        damageTaken: damage && typeof damage.received === "number" ? Math.round(damage.received / perRound) : null,
+        abilities: abilityCasts(obj(field(p, "ability_casts")), "grenade", "ability1", "ability2", "ultimate"),
+        afkRounds: num(field(field(p, "behavior"), "afk_rounds")),
+        economy: economyOf(
+          henrikBuys.get(puuid) ?? [],
+          str(obj(meta.queue)?.id) ?? "",
+          typeof field(field(field(p, "economy"), "spent"), "average") === "number" ? Math.round(num(field(field(field(p, "economy"), "spent"), "average"))) : null,
+        ),
       },
     ];
   });
@@ -312,6 +397,12 @@ export function teamResult(recap: MatchRecap, trackedPuuids: string[]): TeamResu
 /** Players of one team, highest ACS first (players without stats last). */
 export function teamByAcs(recap: MatchRecap, teamId: string): RecapPlayer[] {
   return recap.players.filter((p) => p.teamId === teamId).sort((a, b) => (b.acs ?? -1) - (a.acs ?? -1));
+}
+
+/** Ability casts by slot, from either source's field names; null when the source has none. */
+function abilityCasts(o: Record<string, unknown> | null, grenade: string, ability1: string, ability2: string, ultimate: string): RecapPlayer["abilities"] {
+  if (!o) return null;
+  return { grenade: num(o[grenade]), ability1: num(o[ability1]), ability2: num(o[ability2]), ultimate: num(o[ultimate]) };
 }
 
 function field(value: unknown, key: string): unknown {

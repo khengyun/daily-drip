@@ -273,3 +273,17 @@ test("a line that fails the checks is asked for once more, then falls back", asy
   }
   expect(both(appealPrompt({ mode: "blame", recap, player: recap.players[0]! }, null))).toContain("Start with ⚖️");
 });
+
+test("the facts name the signature and ultimate, the money, damage taken and where hits land; KAST is gone", () => {
+  const p: RecapPlayer = { ...recap.players[0]!, damageTaken: 141, bodyPercent: 78, legPercent: 2, afkRounds: 1, abilities: { grenade: 1, ability1: 2, ability2: 22, ultimate: 2 }, economy: { avgSpent: 2491, pistol: "Ghost", eco: "Classic", buy: "Vandal" } };
+  const r = { ...recap, players: [p, ...recap.players.slice(1)] };
+  const names = { maps: {}, agents: {}, ranks: {}, abilities: { x: { ability2: "ZERO/point", ultimate: "NULL/cmd" } } };
+  const facts = factSheet(r, p, names).text;
+  expect(facts).toContain("damage per round dealt 100 and taken 141");
+  expect(facts).toContain("hits on head/body/legs 20%/78%/2%");
+  expect(facts).toContain("AFK rounds 1");
+  expect(facts).toContain("ZERO/point (their signature) 22 times, NULL/cmd (their ultimate) 2 times");
+  expect(facts).toContain("spent 2491 credits per round on average; most-held gun on pistol rounds Ghost, on eco rounds Classic, on buy rounds Vandal");
+  expect(facts).not.toContain("KAST");
+  expect(traits(r, { ...p, abilities: { ...p.abilities!, ultimate: 0 } })).toEqual(expect.arrayContaining(["afk", "noUlt"]));
+});

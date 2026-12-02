@@ -43,7 +43,9 @@ console.log(`language: ${used.language} · own lines: ${file ? linesFile : "no"}
 
 // A competitive match: a clear top frag, a few mids, and a bottom frag with bad habits.
 const P = (puuid: string, k: number, d: number, a: number, acs: number, adr: number, hs: number, kast: number, fk: number, fd: number, extra: Partial<RecapPlayer> = {}): RecapPlayer => ({
-  puuid, riotName: null, teamId: "Blue", partyId: null, agentId: "", tier: 0, kills: k, deaths: d, assists: a, acs, adr, hsPercent: hs, kast, firstKills: fk, firstDeaths: fd, fourKs: 0, aces: 0, plants: 1, defuses: 0, ...extra,
+  puuid, riotName: null, teamId: "Blue", partyId: null, agentId: "", tier: 0, kills: k, deaths: d, assists: a, acs, adr, hsPercent: hs, kast, firstKills: fk, firstDeaths: fd, fourKs: 0, aces: 0, plants: 1, defuses: 0,
+  bodyPercent: 100 - hs - 6, legPercent: 6, damageTaken: Math.round(adr * 0.9 + d * 2), afkRounds: 0,
+  abilities: { grenade: 4, ability1: 6, ability2: 14, ultimate: 2 }, economy: { avgSpent: 2300 + acs, pistol: "Ghost", eco: "Sheriff", buy: "Vandal" }, ...extra,
 });
 const recap: MatchRecap = {
   matchId: "eval-0000", mapId: "", mapName: "Sunset", queue: "competitive", startedAt: new Date().toISOString(), lengthMinutes: 38, completed: true, rounds: 22,
@@ -53,7 +55,7 @@ const recap: MatchRecap = {
     P("mid", 17, 15, 6, 228, 151, 19, 77, 2, 2),
     P("mid2", 15, 16, 9, 204, 140, 17, 73, 1, 2),
     P("sup", 10, 16, 14, 171, 118, 14, 75, 0, 1),
-    P("bot", 7, 19, 4, 112, 79, 8, 55, 1, 6),
+    P("bot", 7, 19, 4, 112, 79, 8, 55, 1, 6, { afkRounds: 2, abilities: { grenade: 1, ability1: 2, ability2: 3, ultimate: 0 }, economy: { avgSpent: 3100, pistol: "Classic", eco: "Classic", buy: "Operator" } }),
     ...[1, 2, 3, 4, 5].map((i) => ({ ...P(`r${i}`, 15, 15, 5, 200, 140, 20, 70, 2, 2), teamId: "Red" })),
   ],
 };

@@ -52,7 +52,7 @@ const POINTS_QUEUES = new Set(["hurm", "deathmatch", "ggteam"]);
 const PAD = 48;
 const TABLE_PAD = 24;
 /** Scoreboard columns, in px; the RR column takes what's left. Every row and the header share them. */
-const COL = { bar: 4, icon: 40, name: 290, kda: 130, acs: 64, adr: 64, hs: 64, kast: 76, fkfd: 96, k4: 48, ace: 60 } as const;
+const COL = { bar: 4, icon: 40, name: 250, kda: 130, acs: 64, adr: 64, taken: 76, hsbl: 128, fkfd: 96, k4: 48, ace: 60 } as const;
 const COL_GAP = 14;
 const TABLE_INNER = WIDTH - 2 * PAD - 2 * TABLE_PAD - 2;
 const RR_WIDTH = TABLE_INNER - Object.values(COL).reduce((a, b) => a + b, 0) - 11 * COL_GAP;
@@ -327,8 +327,9 @@ export function cardTree(input: CardInput): Node {
       cell(COL.kda, kda(p), { color: T.inkMuted }),
       cell(COL.acs, n(p.acs), { fontWeight: 600 }),
       cell(COL.adr, n(p.adr)),
-      cell(COL.hs, n(p.hsPercent, "%")),
-      cell(COL.kast, n(p.kast, "%")),
+      cell(COL.taken, n(p.damageTaken), { color: T.inkMuted }),
+      // Where their hits landed: head, body, legs (% of hits).
+      cell(COL.hsbl, p.hsPercent === null ? "—" : `${p.hsPercent}/${n(p.bodyPercent)}/${n(p.legPercent)}`),
       cell(COL.fkfd, p.firstKills === undefined ? "—" : `${p.firstKills}·${p.firstDeaths}`),
       cell(COL.k4, p.fourKs ? String(p.fourKs) : p.fourKs === 0 ? "·" : "—", { color: p.fourKs ? T.ink : T.lineStrong }),
       // Aces get the warm core: the rarest moment on the card.
@@ -348,7 +349,7 @@ export function cardTree(input: CardInput): Node {
           overline(label, T.ink),
           el("div", { ...mono, fontSize: 16, fontWeight: 600, color: team?.won ? T.success : T.inkMuted }, team ? `${team.roundsWon} ${POINTS_QUEUES.has(recap.queue) ? "points" : "rounds"}` : ""),
         ),
-        head(COL.kda, "K/D/A"), head(COL.acs, "ACS"), head(COL.adr, "ADR"), head(COL.hs, "HS"), head(COL.kast, "KAST"),
+        head(COL.kda, "K/D/A"), head(COL.acs, "ACS"), head(COL.adr, "ADR"), head(COL.taken, "TAKEN"), head(COL.hsbl, "HS/B/L %"),
         head(COL.fkfd, "FK·FD"), head(COL.k4, "4K"), head(COL.ace, "ACE"), head(RR_WIDTH, tracked.length ? "RR" : ""),
       ),
       ...teamByAcs(recap, teamId).map(row),
@@ -424,6 +425,34 @@ export async function renderRecapCard(input: CardInput, scale = 1): Promise<{ sv
   return { svg, png, height };
 }
 
+// ---------- the blame and praise cards ----------
+
+/** "2491" -> "2,491". */
+const credits = (n: number) => new Intl.NumberFormat("en-US").format(n);
+
+/**
+ * The lines under a player's numbers on the blame and praise cards: their agent's signature and
+ * ultimate with how often they used them, aces and AFK rounds when there were any, and their money.
+ */
+export function extras(p: RecapPlayer, names: CatalogNames | null): Node[] {
+  const out: Node[] = [];
+  const chip = (text: string, color: string = T.ink) => el("div", { ...sans, fontSize: 18, color, padding: "4px 12px", borderRadius: 9999, backgroundColor: T.glassFill, border: `1px solid ${T.glassEdge}` }, text);
+  const ab = names?.abilities?.[p.agentId];
+  const chips: Node[] = [];
+  if (p.abilities && ab?.ability2) chips.push(chip(`${ab.ability2} ×${p.abilities.ability2}`));
+  if (p.abilities && ab?.ultimate) chips.push(chip(`${ab.ultimate} ×${p.abilities.ultimate}`, p.abilities.ultimate === 0 ? T.danger : T.ink));
+  if (p.aces) chips.push(chip(`Ace ×${p.aces}`, T.halo1));
+  if (p.afkRounds) chips.push(chip(`AFK ${p.afkRounds} round${p.afkRounds === 1 ? "" : "s"}`, T.danger));
+  if (chips.length) out.push(el("div", { gap: 10, flexWrap: "wrap" }, ...chips));
+  const e = p.economy;
+  if (e) {
+    const gun = (w: string | null) => (w ? (names?.weapons?.[w] ?? w) : "—");
+    const parts = [e.avgSpent !== null ? `Spends ${credits(e.avgSpent)}/round` : null, `Pistol ${gun(e.pistol)}`, `Eco ${gun(e.eco)}`, `Buy ${gun(e.buy)}`].filter(Boolean);
+    out.push(el("div", { ...mono, fontSize: 16, color: T.inkMuted }, parts.join("  ·  ")));
+  }
+  return out;
+}
+
 // ---------- the verdict card (praise and blame) ----------
 
 export interface VerdictCardInput {
@@ -478,12 +507,14 @@ export function verdictTree(input: VerdictCardInput): Node {
           el("div", { ...sans, fontSize: 20, color: T.inkMuted }, `${name?.includes("#") ? `#${name.split("#")[1]} · ` : ""}${agentName(x.p)}`),
         ),
       ),
-      el("div", { gap: 34 },
+      el("div", { gap: 30 },
         stat("ACS", String(x.p.acs ?? "—")),
         stat("K/D/A", x.p.kills === null ? "—" : `${x.p.kills}/${x.p.deaths}/${x.p.assists}`),
-        stat("KAST", x.p.kast === null || x.p.kast === undefined ? "—" : `${x.p.kast}%`),
         stat("ADR", String(x.p.adr ?? "—")),
+        stat("Taken", String(x.p.damageTaken ?? "—")),
+        stat("HS/B/L %", x.p.hsPercent === null ? "—" : `${x.p.hsPercent}/${x.p.bodyPercent ?? "—"}/${x.p.legPercent ?? "—"}`),
       ),
+      ...extras(x.p, names),
       x.caption ? el("div", { ...sans, fontSize: 24, lineHeight: 1.35, color: T.ink }, `“${x.caption}”`) : null,
     );
   };
@@ -569,10 +600,11 @@ export function judgementTree(input: JudgementCardInput): Node {
     el("div", { gap: 30 },
       stat("ACS", String(p.acs ?? "—")),
       stat("K/D/A", p.kills === null ? "—" : `${p.kills}/${p.deaths}/${p.assists}`),
-      stat("KAST", p.kast === null || p.kast === undefined ? "—" : `${p.kast}%`),
       stat("ADR", String(p.adr ?? "—")),
-      stat("HS", p.hsPercent === null ? "—" : `${p.hsPercent}%`),
+      stat("Taken", String(p.damageTaken ?? "—")),
+      stat("HS/B/L %", p.hsPercent === null ? "—" : `${p.hsPercent}/${p.bodyPercent ?? "—"}/${p.legPercent ?? "—"}`),
     ),
+    ...extras(p, names),
     el("div", { ...sans, fontSize: 24, lineHeight: 1.35, color: T.ink }, `“${input.line}”`),
   );
 
@@ -616,7 +648,7 @@ export function judgementTree(input: JudgementCardInput): Node {
       ),
     ),
     el("div", { gap: 24, alignItems: "flex-start" }, panel, ladder),
-    overline(`daily-drip · ranked by ACS, then KAST · match ${j.recap.matchId.slice(0, 8)}`, T.lineStrong),
+    overline(`daily-drip · ranked by ACS · match ${j.recap.matchId.slice(0, 8)}`, T.lineStrong),
   );
 }
 

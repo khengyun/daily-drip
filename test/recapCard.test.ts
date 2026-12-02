@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { CatalogNames } from "../src/catalog.ts";
-import { cardTree, emojiCode, loadArt, loadGlyphs, renderRecapCard } from "../src/notify/recapCard.ts";
+import { cardTree, emojiCode, extras, loadArt, loadGlyphs, renderRecapCard } from "../src/notify/recapCard.ts";
 import type { MatchRecap, RecapPlayer } from "../src/recap.ts";
 
 const JETT = "add6443a-41bd-e414-f6ad-e58d267f4e95";
@@ -29,7 +29,8 @@ const text = (node: unknown): string => {
 
 test("the card shows the result, map, tracked player by their Riot name, both boards; never an ID fragment", () => {
   const all = text(cardTree({ recap, tracked: ["me"], rr: { me: { matchId: recap.matchId, earned: 21, after: 45, tierAfter: 13, tierBefore: 13 } }, names, riotNames: { me: "Tyler#0001" } }));
-  for (const want of ["VICTORY", "13–9", "Ascent", "Tyler", "#0001", "+21 RR", "Gold 2 · 45", "Your team", "Enemy team", "KAST", "FK·FD", "ACE"]) expect(all).toContain(want);
+  for (const want of ["VICTORY", "13–9", "Ascent", "Tyler", "#0001", "+21 RR", "Gold 2 · 45", "Your team", "Enemy team", "TAKEN", "HS/B/L %", "FK·FD", "ACE"]) expect(all).toContain(want);
+  expect(all).not.toContain("KAST");
   expect(all).not.toContain("b2");
 });
 
@@ -77,4 +78,16 @@ test("every tracked player on one team fits the same layout, each with their RR"
   const rr = Object.fromEntries(["me", "t2", "t3", "t4", "t5"].map((id, i) => [id, { matchId: "x", earned: 10 + i, after: 50, tierAfter: 13, tierBefore: 13 }]));
   const all = text(cardTree({ recap: five, tracked: ["me", "t2", "t3", "t4", "t5"], rr, names }));
   for (const n of [10, 11, 12, 13, 14]) expect(all).toContain(`+${n} RR`);
+});
+
+test("blame and praise cards show the signature and ultimate by name, aces, AFK rounds and money", () => {
+  const p: RecapPlayer = {
+    ...player("me", "Blue", 268), aces: 1, afkRounds: 2,
+    abilities: { grenade: 1, ability1: 2, ability2: 9, ultimate: 0 },
+    economy: { avgSpent: 2617, pistol: "ghost-uuid", eco: "Classic", buy: "Guardian" },
+  };
+  const withAbilities: CatalogNames = { ...names, abilities: { [JETT]: { ability2: "Tailwind", ultimate: "Blade Storm" } }, weapons: { "ghost-uuid": "Ghost" } };
+  const all = extras(p, withAbilities).map(text).join(" ");
+  for (const want of ["Tailwind ×9", "Blade Storm ×0", "Ace ×1", "AFK 2 rounds", "Spends 2,617/round", "Pistol Ghost", "Eco Classic", "Buy Guardian"]) expect(all).toContain(want);
+  expect(extras(player("x", "Blue", 100), names)).toEqual([]);
 });
