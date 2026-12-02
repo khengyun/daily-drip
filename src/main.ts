@@ -23,7 +23,7 @@ import type { Notifier } from "./notify/notifier.ts";
 import { postShop } from "./post.ts";
 import { createCoach } from "./coach.ts";
 import { createGemini, DEFAULT_GEMINI_MODELS } from "./gemini.ts";
-import { loadArt, renderJudgementCard, renderRecapCard, renderVerdictCard } from "./notify/recapCard.ts";
+import { loadArt, renderJudgementCard, renderRecapCard, renderVerdictCard, setLegendText } from "./notify/recapCard.ts";
 import type { RecapInput } from "./notify/recapMessage.ts";
 import { createRecapCommands, listenForRecapCommands, type RecapActions, recapCommand } from "./recapCommands.ts";
 import { createMatchPicker } from "./matchPicker.ts";
@@ -272,6 +272,8 @@ memberScheduler?.start();
     log.warn("the verdict lines file isn't valid JSON; using the built-in lines", { path: config.VERDICT_LINES_FILE });
   }
   const used = setVerdictLines(parsed, config.VERDICT_LANGUAGE);
+  // The legend card's words, from the same file's "legend" (any of them; the rest stay English).
+  setLegendText((parsed as { legend?: unknown } | null)?.legend);
   if (parsed || config.VERDICT_LANGUAGE) log.info("verdict lines", { language: used.language, ownLines: Boolean(parsed) });
 }
 

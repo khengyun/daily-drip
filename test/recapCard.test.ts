@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { CatalogNames } from "../src/catalog.ts";
-import { cardTree, emojiCode, extras, legendTree, loadArt, loadGlyphs, renderRecapCard } from "../src/notify/recapCard.ts";
+import { cardTree, emojiCode, extras, legendTree, loadArt, loadGlyphs, renderRecapCard, setLegendText } from "../src/notify/recapCard.ts";
 import type { MatchRecap, RecapPlayer } from "../src/recap.ts";
 
 const JETT = "add6443a-41bd-e414-f6ad-e58d267f4e95";
@@ -95,4 +95,17 @@ test("blame and praise cards show the signature and ultimate by name, aces, AFK 
 test("the legend explains every column, mark, chip and label", () => {
   const all = text(legendTree());
   for (const want of ["K/D/A", "ACS", "ADR", "TAKEN", "HITS H/B/L %", "FK·FD", "4K", "ACE", "RR", "People on the bot", "top ACS", "TOP FRAG", "MID", "BOTTOM FRAG", "signature ability", "ultimate", "AFK", "Spends", "Pistol Eco Buy", "Coach me", "Appeal"]) expect(all).toContain(want);
+});
+
+test("the legend's words come from the owner's lines file when it has them; the rest stay English", () => {
+  try {
+    setLegendText({ title: "Wie man die Karten liest", kda: "Kills / Tode / Assists.", nonsense: 1, acs: "" });
+    const all = text(legendTree());
+    expect(all).toContain("Wie man die Karten liest");
+    expect(all).toContain("Kills / Tode / Assists.");
+    expect(all).toContain("Average combat score");
+  } finally {
+    setLegendText(null);
+  }
+  expect(text(legendTree())).toContain("How to read the cards");
 });

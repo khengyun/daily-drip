@@ -670,8 +670,52 @@ export async function renderJudgementCard(input: JudgementCardInput): Promise<Ui
 
 const LEGEND_WIDTH = 1200;
 
+/** The legend's words, English by default; the owner's lines file can replace any of them (its "legend"). */
+export const DEFAULT_LEGEND = {
+  title: "How to read the cards",
+  table: "The recap table",
+  kda: "Kills / deaths / assists.",
+  acs: "Average combat score: damage, kills and multi-kills, per round.",
+  adr: "Damage dealt per round.",
+  taken: "Damage taken per round. Mostly deaths: up to about 150 each, so compare it with ADR.",
+  hits: "Where your hits landed: head / body / legs.",
+  fkfd: "Rounds where you got the first kill · died first.",
+  multi: "Rounds with 4 kills · with all 5 enemies (an ace).",
+  rr: "Rank rating won or lost (competitive), and your rank after.",
+  onBot: "People on the bot (linked, or following their Riot ID).",
+  topAcs: "The match's top ACS.",
+  cards: "Blame and praise",
+  top: "First on the team by ACS.",
+  mid: "Neither first nor last.",
+  bottom: "Last on the team by ACS.",
+  signature: "The agent's signature ability (E): times used.",
+  ultimate: "Their ultimate (X): times used; red when never.",
+  aces: "Aces in the match.",
+  afk: "Rounds the game marked them AFK.",
+  afkChip: "AFK 2 rounds",
+  money: "Credits spent a round (guns bought for teammates count) · the loadout they held.",
+  moneyLabel: "Spends · carries",
+  guns: "Most-held gun on pistol rounds, eco rounds (loadout under 2,500) and buy rounds; mixed = no favourite.",
+  gunsLabel: "Pistol Eco Buy",
+  praiseBlame: "👑 Praise · 💀 Blame: pick who, posted for everyone",
+  coach: "🧠 Coach me: a tip, only for you",
+  verdict: "🎲 Another line · ⚖️ Appeal: under a verdict",
+};
+
+export type LegendText = typeof DEFAULT_LEGEND;
+let legendText: LegendText = DEFAULT_LEGEND;
+
+/** Replace any of the legend's words (strings only; the rest keep the defaults), and redraw it next time. */
+export function setLegendText(over: unknown): LegendText {
+  const o = (typeof over === "object" && over !== null ? over : {}) as Record<string, unknown>;
+  legendText = Object.fromEntries(Object.entries(DEFAULT_LEGEND).map(([k, d]) => [k, typeof o[k] === "string" && (o[k] as string).trim() ? (o[k] as string) : d])) as LegendText;
+  legendPng = null;
+  return legendText;
+}
+
 /** Every column, mark, chip and label on the recap, blame and praise cards, with what it means. */
 export function legendTree(): Node {
+  const L = legendText;
   const inner = LEGEND_WIDTH - 2 * PAD;
   const colWidth = (inner - 24) / 2 - 2 * 24 - 2;
   const tag = (node: Node) => el("div", { width: 210, justifyContent: "flex-start" }, node);
@@ -683,35 +727,31 @@ export function legendTree(): Node {
     el("div", { flexDirection: "column", gap: 2, padding: 24, borderRadius: 26, backgroundColor: T.glassFillStrong, border: `1px solid ${T.glassEdge}`, width: colWidth }, el("div", { marginBottom: 6 }, overline(title, T.ink)), ...rows);
 
   const table = section(
-    "The recap table",
-    row(word("K/D/A"), "Kills / deaths / assists."),
-    row(word("ACS"), "Average combat score: damage, kills and multi-kills, per round."),
-    row(word("ADR"), "Damage dealt per round."),
-    row(word("TAKEN"), "Damage taken per round. Mostly deaths: up to about 150 each, so compare it with ADR."),
-    row(word("HITS H/B/L %"), "Where your hits landed: head / body / legs."),
-    row(word("FK·FD"), "Rounds where you got the first kill · died first."),
-    row(word("4K   ACE"), "Rounds with 4 kills · with all 5 enemies (an ace)."),
-    row(word("+18 RR", T.success), "Rank rating won or lost (competitive), and your rank after."),
-    row(el("div", { width: 60, height: 26, borderRadius: 8, backgroundColor: "#cba6f71a", borderLeft: `4px solid ${T.accent}` }), "People on the bot (linked, or following their Riot ID)."),
-    row(el("div", { width: 12, height: 12, borderRadius: 9999, backgroundColor: T.spark }), "The match's top ACS."),
+    L.table,
+    row(word("K/D/A"), L.kda),
+    row(word("ACS"), L.acs),
+    row(word("ADR"), L.adr),
+    row(word("TAKEN"), L.taken),
+    row(word("HITS H/B/L %"), L.hits),
+    row(word("FK·FD"), L.fkfd),
+    row(word("4K   ACE"), L.multi),
+    row(word("+18 RR", T.success), L.rr),
+    row(el("div", { width: 60, height: 26, borderRadius: 8, backgroundColor: "#cba6f71a", borderLeft: `4px solid ${T.accent}` }), L.onBot),
+    row(el("div", { width: 12, height: 12, borderRadius: 9999, backgroundColor: T.spark }), L.topAcs),
   );
   const cards = section(
-    "Blame and praise",
-    row(word("👑 TOP FRAG", T.halo1), "First on the team by ACS."),
-    row(word("😐 MID", T.accent), "Neither first nor last."),
-    row(word("💀 BOTTOM FRAG", T.danger), "Last on the team by ACS."),
-    row(chip("Healing Orb ×9"), "The agent's signature ability (E): times used."),
-    row(chip("Resurrection ×0", T.danger), "Their ultimate (X): times used; red when never."),
-    row(chip("Ace ×1", T.halo1), "Aces in the match."),
-    row(chip("AFK 2 rounds", T.danger), "Rounds the game marked them AFK."),
-    row(word("Spends · carries", T.inkMuted), "Credits spent a round (guns bought for teammates count) · the loadout they held."),
-    row(word("Pistol Eco Buy", T.inkMuted), "Most-held gun on pistol rounds, eco rounds (loadout under 2,500) and buy rounds; mixed = no favourite."),
+    L.cards,
+    row(word("👑 TOP FRAG", T.halo1), L.top),
+    row(word("😐 MID", T.accent), L.mid),
+    row(word("💀 BOTTOM FRAG", T.danger), L.bottom),
+    row(chip("Healing Orb ×9"), L.signature),
+    row(chip("Resurrection ×0", T.danger), L.ultimate),
+    row(chip("Ace ×1", T.halo1), L.aces),
+    row(chip(L.afkChip, T.danger), L.afk),
+    row(word(L.moneyLabel, T.inkMuted), L.money),
+    row(word(L.gunsLabel, T.inkMuted), L.guns),
   );
-  const buttons = el(
-    "div",
-    { gap: 28, flexWrap: "wrap" },
-    ...["👑 Praise · 💀 Blame: pick who, posted for everyone", "🧠 Coach me: a tip, only for you", "🎲 Another line · ⚖️ Appeal: under a verdict"].map((t) => el("div", { ...sans, fontSize: 17, color: T.inkMuted }, t)),
-  );
+  const buttons = el("div", { gap: 28, flexWrap: "wrap" }, ...[L.praiseBlame, L.coach, L.verdict].map((t) => el("div", { ...sans, fontSize: 17, color: T.inkMuted }, t)));
   return el(
     "div",
     {
@@ -721,7 +761,7 @@ export function legendTree(): Node {
       padding: PAD,
       backgroundImage: [`radial-gradient(circle at 8% 0%, ${T.halo1}44 0%, transparent 36%)`, `radial-gradient(circle at 34% 4%, ${T.halo2}33 0%, transparent 32%)`, `radial-gradient(circle at 100% 100%, ${T.spark}1f 0%, transparent 38%)`].join(", "),
     },
-    el("div", { flexDirection: "column", gap: 4 }, overline("daily-drip", T.ink), el("div", { fontFamily: "Bricolage", fontWeight: 800, fontSize: 46, color: T.ink, letterSpacing: -1 }, "How to read the cards")),
+    el("div", { flexDirection: "column", gap: 4 }, overline("daily-drip", T.ink), el("div", { fontFamily: "Bricolage", fontWeight: 800, fontSize: 46, color: T.ink, letterSpacing: -1 }, L.title)),
     el("div", { gap: 24, alignItems: "flex-start" }, table, cards),
     buttons,
   );
