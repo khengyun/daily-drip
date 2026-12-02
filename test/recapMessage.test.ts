@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { CatalogNames } from "../src/catalog.ts";
-import { CARD_FILE, COLOR, queueName, recapMessage, withCard } from "../src/notify/recapMessage.ts";
+import { CARD_FILE, COLOR, coachText, queueName, recapMessage, withCard } from "../src/notify/recapMessage.ts";
 import type { MatchRecap, RecapPlayer } from "../src/recap.ts";
 
 const JETT = "add6443a-41bd-e414-f6ad-e58d267f4e95";
@@ -151,4 +151,15 @@ test("withCard: the card becomes the embed's image, title, pings and footer stay
   expect(card.embeds[0]!.fields).toBeUndefined();
   expect(card.content).toBe(text.content);
   expect(card.allowedMentions).toEqual(text.allowedMentions);
+});
+
+test("coach tips: under the card with each player's mention and name; in the text recap too; none without tips", () => {
+  const input = { recap: recap(), tracked: ["p-tyler", "p-friend"], rr: {}, names, discordIds: { "p-tyler": "111" }, tips: { "p-tyler": "Trade your entries.", "p-friend": "Hit more heads." } };
+  const coach = coachText(input)!;
+  expect(coach.split("\n")).toEqual(["**Coach**", "<@111> · **Tyler** · Trade your entries.", "**friend1** · Hit more heads.", "-# From the match stats alone, written by Gemini."]);
+  const card = withCard(recapMessage(input), new Uint8Array([1]), input);
+  expect(card.embeds[0]!.description).toBe(coach);
+  expect(recapMessage(input).embeds[0]!.description).toContain(coach);
+  expect(coachText({ ...input, tips: {} })).toBeUndefined();
+  expect(withCard(recapMessage({ ...input, tips: undefined }), new Uint8Array([1]), { ...input, tips: undefined }).embeds[0]!.description).toBeUndefined();
 });

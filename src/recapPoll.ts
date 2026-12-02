@@ -50,6 +50,8 @@ export interface RecapPollDeps {
   edit: (messageId: string, message: DiscordMessage) => Promise<void>;
   /** Draws the recap card; null (or a failure) means the text recap goes out instead. */
   card?: (input: RecapInput) => Promise<Uint8Array | null>;
+  /** The coach's tips by PUUID; {} (or a failure) means none. */
+  tips?: (input: RecapInput) => Promise<Record<string, string>>;
   now?: () => number;
 }
 
@@ -66,13 +68,17 @@ export function createRecapPoller(deps: RecapPollDeps): RecapPoller {
 
   /** The text recap, with the card image when it can be drawn. */
   async function build(input: RecapInput): Promise<DiscordMessage> {
-    const message = recapMessage(input);
-    if (!deps.card) return message;
-    const png = await deps.card(input).catch((err: unknown) => {
-      log.warn("recap card failed; posting the text recap", { error: err });
-      return null;
-    });
-    return withCard(message, png);
+    const [png, tips] = await Promise.all([
+      deps.card
+        ? deps.card(input).catch((err: unknown) => {
+            log.warn("recap card failed; posting the text recap", { error: err });
+            return null;
+          })
+        : null,
+      deps.tips ? deps.tips(input).catch(() => ({})) : {},
+    ]);
+    const withTips = { ...input, tips };
+    return withCard(recapMessage(withTips), png, withTips);
   }
 
   /** The Riot ID the roster holds for each tracked PUUID. */

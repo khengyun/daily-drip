@@ -18,6 +18,7 @@ import { canStartLink, completeLink, fetchMemberShop, linkDeadText, type MemberD
 import { checkDiscordSetup, createChannelPoster, createPersonNotifier, DisallowedIntentsError, DiscordSetupError, startDiscord } from "./notify/discord.ts";
 import type { Notifier } from "./notify/notifier.ts";
 import { postShop } from "./post.ts";
+import { createCoach, DEFAULT_GEMINI_MODEL } from "./coach.ts";
 import { loadArt, renderRecapCard } from "./notify/recapCard.ts";
 import type { RecapInput } from "./notify/recapMessage.ts";
 import { createRecapCommands, listenForRecapCommands, recapCommand } from "./recapCommands.ts";
@@ -291,6 +292,13 @@ function startRecaps() {
     return Promise.race([render, timeout]);
   };
 
+  // The coach: Gemini's tips under each recap, when GEMINI_API_KEY is set. Bounded like the card.
+  const coach = config.GEMINI_API_KEY ? createCoach({ key: config.GEMINI_API_KEY, model: config.GEMINI_MODEL }) : null;
+  const tips = coach
+    ? (input: RecapInput) =>
+        Promise.race([coach.tips(input.recap, input.tracked, input.names), new Promise<Record<string, string>>((resolve) => setTimeout(() => resolve({}), 45_000))])
+    : undefined;
+
   const poller = createRecapPoller({
     recap: state.recap,
     save: () => saveState(state),
@@ -301,6 +309,7 @@ function startRecaps() {
     post: poster.post,
     edit: poster.edit,
     card,
+    tips,
   });
   const scheduler = createRecapScheduler({
     entries: () => active(state.recap.roster),
@@ -341,6 +350,7 @@ function startRecaps() {
       lookup: { pd, henrik },
       names: () => catalog?.names ?? null,
       card,
+      tips,
     }),
   );
 
@@ -362,6 +372,7 @@ log.info("running; press Ctrl+C to stop", {
   linking: memberDeps ? "on" : "off (no TOKEN_KEY)",
   members: members(state.accounts).length,
   recaps: recapOn ? `on (${active(state.recap.roster).length} on the roster)` : "off",
+  coach: recapOn && config.GEMINI_API_KEY ? `on (${config.GEMINI_MODEL ?? DEFAULT_GEMINI_MODEL})` : "off",
 });
 
 // Docker stops containers with SIGTERM (compose gives 40 s). Stop the timers, let slash commands

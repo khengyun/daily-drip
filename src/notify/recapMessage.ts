@@ -33,6 +33,8 @@ export interface RecapInput {
   discordIds?: Record<string, string>;
   /** Riot IDs the bot knows (by PUUID), for players whose name the match data leaves blank. */
   riotNames?: Record<string, string>;
+  /** The coach's tip per tracked player (src/coach.ts), when there is one. */
+  tips?: Record<string, string>;
 }
 
 export const COLOR = { win: 0x3ba55d, loss: 0xed4245, neutral: 0x99aab5 } as const;
@@ -96,9 +98,10 @@ export function recapMessage(input: RecapInput): DiscordMessage {
     inline: false,
   }));
 
+  const coach = coachText(input);
   const embed: APIEmbed = {
     title: [headline, map, queueName(recap.queue), recap.lengthMinutes ? `${recap.lengthMinutes} min` : ""].filter(Boolean).join(" · "),
-    description: lines.join("\n") || undefined,
+    description: [lines.join("\n"), coach].filter(Boolean).join("\n\n") || undefined,
     color,
     fields,
     footer: { text: `Match ${recap.matchId.slice(0, 8)}${input.late ? " · late" : ""}` },
@@ -109,18 +112,32 @@ export function recapMessage(input: RecapInput): DiscordMessage {
   return { content: pinged.map((id) => `<@${id}>`).join(" "), embeds: [embed], allowedMentions: { users: pinged } };
 }
 
+/** The coach's tips, one per tracked player who has one, highest ACS first; undefined without any. */
+export function coachText(input: RecapInput): string | undefined {
+  const tips = input.tips ?? {};
+  const players = input.recap.players.filter((p) => input.tracked.includes(p.puuid) && tips[p.puuid]).sort((a, b) => (b.acs ?? -1) - (a.acs ?? -1));
+  if (players.length === 0) return undefined;
+  const name = (p: RecapPlayer) => (p.riotName ?? input.riotNames?.[p.puuid] ?? input.names?.agents[p.agentId] ?? "Player").split("#")[0] as string;
+  const lines = players.map((p) => {
+    const id = input.discordIds?.[p.puuid];
+    return `${id ? `<@${id}> · ` : ""}**${escapeMarkdown(name(p))}** · ${escapeMarkdown(tips[p.puuid] as string)}`;
+  });
+  return ["**Coach**", ...lines, "-# From the match stats alone, written by Gemini."].join("\n");
+}
+
 export const CARD_FILE = "recap.png";
 
 /**
- * The recap with its card image: the same text (pings) and title, the card as the embed's image,
- * and the footer. Without a card, the text recap stays as it is.
+ * The recap with its card image: the same text (pings) and title, the coach's tips as the text,
+ * the card as the embed's image, and the footer. Without a card, the text recap stays as it is.
  */
-export function withCard(message: DiscordMessage, png: Uint8Array | null): DiscordMessage {
+export function withCard(message: DiscordMessage, png: Uint8Array | null, input?: RecapInput): DiscordMessage {
   const embed = message.embeds[0];
   if (!png || !embed) return message;
+  const coach = input ? coachText(input) : undefined;
   return {
     ...message,
-    embeds: [{ title: embed.title, color: embed.color, image: { url: `attachment://${CARD_FILE}` }, footer: embed.footer, timestamp: embed.timestamp }],
+    embeds: [{ title: embed.title, color: embed.color, ...(coach ? { description: coach } : {}), image: { url: `attachment://${CARD_FILE}` }, footer: embed.footer, timestamp: embed.timestamp }],
     files: [{ attachment: Buffer.from(png), name: CARD_FILE }],
   };
 }

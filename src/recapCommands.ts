@@ -85,6 +85,8 @@ export interface RecapCommandDeps {
   names: () => CatalogNames | null;
   /** Draws the recap card; null or a failure means the text recap. */
   card?: (input: RecapInput) => Promise<Uint8Array | null>;
+  /** The coach's tips by PUUID; {} or a failure means none. */
+  tips?: (input: RecapInput) => Promise<Record<string, string>>;
   now?: () => number;
 }
 
@@ -185,8 +187,9 @@ export function createRecapCommands(deps: RecapCommandDeps) {
           const discordIds = Object.fromEntries(people.filter((p) => recap.players.some((x) => x.puuid === p.puuid)).map((p) => [p.puuid, p.discordUserId]));
           const riotNames = Object.fromEntries(people.filter((p) => p.riotName && recap.players.some((x) => x.puuid === p.puuid)).map((p) => [p.puuid, p.riotName as string]));
           const input = { recap, tracked, rr, names: deps.names(), discordIds, riotNames };
-          const png = deps.card ? await deps.card(input).catch(() => null) : null;
-          const message = withCard(recapMessage(input), png);
+          const [png, tips] = await Promise.all([deps.card ? deps.card(input).catch(() => null) : null, deps.tips ? deps.tips(input).catch(() => ({})) : {}]);
+          const withTips = { ...input, tips };
+          const message = withCard(recapMessage(withTips), png, withTips);
           const who = target.value.kind === "person" ? (target.value.person.riotName ?? target.value.person.discordUsername ?? "their") : `${target.value.account.name}#${target.value.account.tag}`;
           const which = n === 1 ? "latest match" : `match ${n} back`;
           // On demand: mentions show names but ping nobody.
