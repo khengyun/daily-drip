@@ -208,8 +208,28 @@ export function setArtDir(dir: string): void {
   artDir = dir;
 }
 
-function artPath(url: string): string | null {
-  return artDir ? join(artDir, `${createHash("sha256").update(url).digest("hex").slice(0, 32)}.txt`) : null;
+function artPath(key: string): string | null {
+  return artDir ? join(artDir, `${createHash("sha256").update(key).digest("hex").slice(0, 32)}.txt`) : null;
+}
+
+/** A size to cut an image to (cover, centred), as the card draws it: a map splash is 1920×1080 and up to 9 MB; the card shows a faded strip. */
+export interface Fit {
+  width: number;
+  height: number;
+}
+
+/**
+ * The map backdrop's strip, in the proportions compose() draws it (1400×300) at half the size: it's
+ * drawn at 24% opacity under a fade, so the card stretching it doesn't show, and it keeps the image small.
+ */
+export const MAP_FIT: Fit = { width: WIDTH / 2, height: 150 };
+
+/** The image cut to `fit` (cover, centred), as a PNG data URI, drawn by resvg like the card itself. */
+async function cutTo(data: string, fit: Fit): Promise<string> {
+  await wasm();
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${fit.width}" height="${fit.height}"><image href="${data}" x="0" y="0" width="${fit.width}" height="${fit.height}" preserveAspectRatio="xMidYMid slice"/></svg>`;
+  const png = new Resvg(svg).render().asPng();
+  return `data:image/png;base64,${Buffer.from(png).toString("base64")}`;
 }
 
 /** Forget what's in memory (tests: as after a restart). */
@@ -219,17 +239,19 @@ export function forgetImages(): void {
 }
 
 /**
- * An image URL as a data URI: from memory, else from disk, else downloaded (tried twice) and kept on
- * disk and in memory. Null if it can't be had; a failure is retried after a few minutes.
+ * An image URL as a data URI: from memory, else from disk, else downloaded (tried twice), cut to
+ * `fit` when given, and kept on disk and in memory. Null if it can't be had; a failure is retried
+ * after a few minutes.
  */
-export async function fetchImage(url: string | undefined, fetchFn: typeof fetch = fetch, now: () => number = Date.now): Promise<string | null> {
+export async function fetchImage(url: string | undefined, fetchFn: typeof fetch = fetch, now: () => number = Date.now, fit?: Fit): Promise<string | null> {
   if (!url) return null;
-  const hit = imageCache.get(url);
+  const key = fit ? `${url}#${fit.width}x${fit.height}` : url;
+  const hit = imageCache.get(key);
   if (hit) return hit;
-  const path = artPath(url);
+  const path = artPath(key);
   const stored = path ? await readFile(path, "utf8").catch(() => null) : null;
   if (stored?.startsWith("data:")) {
-    imageCache.set(url, stored);
+    imageCache.set(key, stored);
     return stored;
   }
   if ((imageFailed.get(url) ?? 0) > now()) return null;
@@ -238,8 +260,9 @@ export async function fetchImage(url: string | undefined, fetchFn: typeof fetch 
       const res = await fetchFn(url, { signal: AbortSignal.timeout(8000) });
       if (!res.ok) throw new Error(String(res.status));
       const type = res.headers.get("content-type") ?? "image/png";
-      const data = `data:${type};base64,${Buffer.from(await res.arrayBuffer()).toString("base64")}`;
-      imageCache.set(url, data);
+      const raw = `data:${type};base64,${Buffer.from(await res.arrayBuffer()).toString("base64")}`;
+      const data = fit ? await cutTo(raw, fit) : raw;
+      imageCache.set(key, data);
       imageFailed.delete(url);
       if (path) {
         await mkdir(artDir, { recursive: true }).catch(() => {});
@@ -259,14 +282,16 @@ export async function fetchImage(url: string | undefined, fetchFn: typeof fetch 
  * cards never wait on valorant-api.com. Ones already on disk are skipped. Returns how many it has.
  */
 export async function warmArt(names: CatalogNames | null, fetchFn: typeof fetch = fetch): Promise<{ have: number; of: number }> {
-  const urls = [...new Set([...Object.values(names?.agentIcons ?? {}), ...Object.values(names?.mapArt ?? {})])];
-  const queue = [...urls];
+  const icons = [...new Set(Object.values(names?.agentIcons ?? {}))].map((url) => ({ url, fit: undefined as Fit | undefined }));
+  const maps = [...new Set(Object.values(names?.mapArt ?? {}))].map((url) => ({ url, fit: MAP_FIT as Fit | undefined }));
+  const queue = [...icons, ...maps];
+  const of = queue.length;
   let have = 0;
   const worker = async () => {
-    for (let url = queue.shift(); url; url = queue.shift()) if (await fetchImage(url, fetchFn)) have++;
+    for (let job = queue.shift(); job; job = queue.shift()) if (await fetchImage(job.url, fetchFn, Date.now, job.fit)) have++;
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
-  return { have, of: urls.length };
+  return { have, of };
 }
 
 /** The map backdrop and every agent's icon in the match. Missing ones are left out, never fatal. */
@@ -274,7 +299,7 @@ export async function loadArt(recap: MatchRecap, names: CatalogNames | null, fet
   const key = recap.mapId;
   const mapUrl = names?.mapArt?.[key] ?? names?.mapArt?.[key.toLowerCase()];
   const agentIds = [...new Set(recap.players.map((p) => p.agentId))];
-  const [map, ...icons] = await Promise.all([fetchImage(mapUrl, fetchFn), ...agentIds.map((id) => fetchImage(names?.agentIcons?.[id], fetchFn))]);
+  const [map, ...icons] = await Promise.all([fetchImage(mapUrl, fetchFn, Date.now, MAP_FIT), ...agentIds.map((id) => fetchImage(names?.agentIcons?.[id], fetchFn))]);
   const agents: Record<string, string> = {};
   agentIds.forEach((id, i) => {
     const icon = icons[i];
