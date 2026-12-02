@@ -14,6 +14,7 @@ import satori from "satori";
 import type { CatalogNames } from "../catalog.ts";
 import type { MatchRecap, RecapPlayer } from "../recap.ts";
 import { teamByAcs, teamResult } from "../recap.ts";
+import { fill, S } from "../strings.ts";
 import type { Captions, Judgement, Verdict } from "../verdict.ts";
 import type { RrState } from "./recapMessage.ts";
 import { queueName } from "./recapMessage.ts";
@@ -261,7 +262,7 @@ export function cardTree(input: CardInput): Node {
   const kda = (p: RecapPlayer) => (p.kills === null ? "—" : `${p.kills}/${p.deaths}/${p.assists}`);
   const topAcs = Math.max(...recap.players.map((p) => p.acs ?? -1));
 
-  const word = !result ? "MATCH" : result.kind === "victory" ? "VICTORY" : result.kind === "defeat" ? "DEFEAT" : result.kind === "draw" ? "DRAW" : "SPLIT";
+  const word = (!result ? S().match : result.kind === "victory" ? S().victory : result.kind === "defeat" ? S().defeat : result.kind === "draw" ? S().draw : S().split).toUpperCase();
   // The warm core is the one big moment: a win. A loss reads in danger, a draw or split on glass.
   const pill =
     result?.kind === "victory"
@@ -282,7 +283,7 @@ export function cardTree(input: CardInput): Node {
     ),
     el("div", { alignItems: "baseline", gap: 16, marginTop: 4 },
       el("div", { fontFamily: "Bricolage", fontWeight: 800, fontSize: 46, color: T.ink, letterSpacing: -1 }, map),
-      el("div", { ...sans, fontSize: 22, color: T.inkMuted }, [queueName(recap.queue), recap.lengthMinutes ? `${recap.lengthMinutes} min` : "", when].filter(Boolean).join("  ·  ")),
+      el("div", { ...sans, fontSize: 22, color: T.inkMuted }, [queueName(recap.queue), recap.lengthMinutes ? `${recap.lengthMinutes} ${S().minutes}` : "", when].filter(Boolean).join("  ·  ")),
     ),
   );
 
@@ -340,16 +341,16 @@ export function cardTree(input: CardInput): Node {
 
   const table = (teamId: string, i: number) => {
     const team = recap.teams.find((t) => t.teamId === teamId);
-    const label = ours ? (i === 0 ? "Your team" : "Enemy team") : `Team ${teamId}`;
+    const label = ours ? (i === 0 ? S().yourTeam : S().enemyTeam) : fill(S().team, { id: teamId });
     return el(
       "div",
       { flexDirection: "column", padding: `18px ${TABLE_PAD}px`, borderRadius: 26, backgroundColor: T.glassFillStrong, border: `1px solid ${T.glassEdge}`, boxShadow: i === 0 ? T.glassFloat : "none" },
       el("div", { alignItems: "center", gap: COL_GAP, marginBottom: 6 },
         el("div", { width: COL.bar + COL_GAP + COL.icon + COL_GAP + COL.name, alignItems: "baseline", gap: 14 },
           overline(label, T.ink),
-          el("div", { ...mono, fontSize: 16, fontWeight: 600, color: team?.won ? T.success : T.inkMuted }, team ? `${team.roundsWon} ${POINTS_QUEUES.has(recap.queue) ? "points" : "rounds"}` : ""),
+          el("div", { ...mono, fontSize: 16, fontWeight: 600, color: team?.won ? T.success : T.inkMuted }, team ? `${team.roundsWon} ${POINTS_QUEUES.has(recap.queue) ? S().points : S().rounds}` : ""),
         ),
-        head(COL.kda, "K/D/A"), head(COL.acs, "ACS"), head(COL.adr, "ADR"), head(COL.taken, "TAKEN"), head(COL.hsbl, "HITS H/B/L %"),
+        head(COL.kda, "K/D/A"), head(COL.acs, "ACS"), head(COL.adr, "ADR"), head(COL.taken, "TAKEN"), head(COL.hsbl, "H/B/L %"),
         head(COL.fkfd, "FK·FD"), head(COL.k4, "4K"), head(COL.ace, "ACE"), head(RR_WIDTH, tracked.length ? "RR" : ""),
       ),
       ...teamByAcs(recap, teamId).map(row),
@@ -361,7 +362,7 @@ export function cardTree(input: CardInput): Node {
     { justifyContent: "space-between", marginTop: 4 },
     overline(`daily-drip · match ${recap.matchId.slice(0, 8)}${input.late ? " · late" : ""}`, T.lineStrong),
     el("div", { alignItems: "center", gap: 18 },
-      overline("📖 Legend: the button below", T.lineStrong),
+      overline(S().legendHint, T.lineStrong),
       el("div", { alignItems: "center", gap: 8 }, el("div", { width: 10, height: 10, borderRadius: 9999, backgroundColor: T.spark }), overline("top ACS", T.lineStrong)),
     ),
   );
@@ -732,7 +733,7 @@ export function legendTree(): Node {
     row(word("ACS"), L.acs),
     row(word("ADR"), L.adr),
     row(word("TAKEN"), L.taken),
-    row(word("HITS H/B/L %"), L.hits),
+    row(word("H/B/L %"), L.hits),
     row(word("FK·FD"), L.fkfd),
     row(word("4K   ACE"), L.multi),
     row(word("+18 RR", T.success), L.rr),

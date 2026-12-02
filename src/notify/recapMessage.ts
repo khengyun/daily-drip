@@ -11,6 +11,7 @@
 // Recap Spec: Roster & consent). Pure: the caller resolves names through the catalog.
 
 import { ActionRowBuilder, type APIEmbed, ButtonBuilder, ButtonStyle, escapeMarkdown, type MessageActionRowComponentBuilder } from "discord.js";
+import { fill, S } from "../strings.ts";
 import type { CatalogNames } from "../catalog.ts";
 import type { MatchRecap, RecapPlayer } from "../recap.ts";
 import { teamByAcs, teamResult } from "../recap.ts";
@@ -62,10 +63,10 @@ export function recapMessage(input: RecapInput): DiscordMessage {
   const result = teamResult(recap, tracked);
   const map = recap.mapName ?? names?.maps[recap.mapId] ?? names?.maps[recap.mapId.toLowerCase()] ?? recap.mapId;
   const headline = !result
-    ? "Match"
+    ? S().match
     : result.kind === "split"
-      ? `Split ${result.score}`
-      : `${result.kind === "victory" ? "Victory" : result.kind === "defeat" ? "Defeat" : "Draw"} ${result.score}`;
+      ? `${S().split} ${result.score}`
+      : `${result.kind === "victory" ? S().victory : result.kind === "defeat" ? S().defeat : S().draw} ${result.score}`;
   const color = result?.kind === "victory" ? COLOR.win : result?.kind === "defeat" ? COLOR.loss : COLOR.neutral;
 
   const agent = (p: RecapPlayer) => names?.agents[p.agentId] ?? (p.agentId ? p.agentId.slice(0, 8) : "?");
@@ -93,18 +94,18 @@ export function recapMessage(input: RecapInput): DiscordMessage {
   const ourTeam = result && result.kind !== "split" ? result.teamId : null;
   const ordered = ourTeam ? [ourTeam, ...teamIds.filter((t) => t !== ourTeam)] : teamIds;
   const fields = ordered.slice(0, 2).map((teamId, i) => ({
-    name: ourTeam ? (i === 0 ? "Your team" : "Enemy team") : `Team ${teamId}`,
+    name: ourTeam ? (i === 0 ? S().yourTeam : S().enemyTeam) : fill(S().team, { id: teamId }),
     value: scoreboard(teamByAcs(recap, teamId), tracked, agent, gameName),
     inline: false,
   }));
 
   const coach = coachText(input);
   const embed: APIEmbed = {
-    title: [headline, map, queueName(recap.queue), recap.lengthMinutes ? `${recap.lengthMinutes} min` : ""].filter(Boolean).join(" · "),
+    title: [headline, map, queueName(recap.queue), recap.lengthMinutes ? `${recap.lengthMinutes} ${S().minutes}` : ""].filter(Boolean).join(" · "),
     description: [lines.join("\n"), coach].filter(Boolean).join("\n\n") || undefined,
     color,
     fields,
-    footer: { text: `Match ${recap.matchId.slice(0, 8)}${input.late ? " · late" : ""}` },
+    footer: { text: `${S().matchFooter} ${recap.matchId.slice(0, 8)}${input.late ? ` · ${S().late}` : ""}` },
     timestamp: recap.startedAt,
   };
   // Ping the tracked players who are mapped to a Discord user, and only them.
@@ -119,10 +120,10 @@ export const LEGEND_BUTTON = "drip:legend";
 
 export function recapButtons(matchId: string): ActionRowBuilder<MessageActionRowComponentBuilder> {
   return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
-    new ButtonBuilder().setCustomId(RECAP_BUTTON.praise + matchId).setLabel("👑 Praise").setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId(RECAP_BUTTON.blame + matchId).setLabel("💀 Blame").setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId(RECAP_BUTTON.coach + matchId).setLabel("🧠 Coach me").setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId(LEGEND_BUTTON).setLabel("📖 Legend").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(RECAP_BUTTON.praise + matchId).setLabel(S().praise).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(RECAP_BUTTON.blame + matchId).setLabel(S().blame).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(RECAP_BUTTON.coach + matchId).setLabel(S().coachMe).setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(LEGEND_BUTTON).setLabel(S().legend).setStyle(ButtonStyle.Secondary),
   );
 }
 
@@ -136,7 +137,7 @@ export function coachText(input: RecapInput): string | undefined {
     const id = input.discordIds?.[p.puuid];
     return `${id ? `<@${id}> · ` : ""}**${escapeMarkdown(name(p))}** · ${escapeMarkdown(tips[p.puuid] as string)}`;
   });
-  return ["**Coach**", ...lines, "-# From the match stats alone, written by Gemini."].join("\n");
+  return [`**${S().coach}**`, ...lines, `-# ${S().coachNote}`].join("\n");
 }
 
 export const CARD_FILE = "recap.png";

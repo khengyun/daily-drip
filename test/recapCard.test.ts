@@ -29,7 +29,7 @@ const text = (node: unknown): string => {
 
 test("the card shows the result, map, tracked player by their Riot name, both boards; never an ID fragment", () => {
   const all = text(cardTree({ recap, tracked: ["me"], rr: { me: { matchId: recap.matchId, earned: 21, after: 45, tierAfter: 13, tierBefore: 13 } }, names, riotNames: { me: "Tyler#0001" } }));
-  for (const want of ["VICTORY", "13–9", "Ascent", "Tyler", "#0001", "+21 RR", "Gold 2 · 45", "Your team", "Enemy team", "TAKEN", "HITS H/B/L %", "Legend", "FK·FD", "ACE"]) expect(all).toContain(want);
+  for (const want of ["VICTORY", "13–9", "Ascent", "Tyler", "#0001", "+21 RR", "Gold 2 · 45", "Your team", "Enemy team", "TAKEN", "H/B/L %", "Legend", "FK·FD", "ACE"]) expect(all).toContain(want);
   expect(all).not.toContain("KAST");
   expect(all).not.toContain("b2");
 });
@@ -94,7 +94,7 @@ test("blame and praise cards show the signature and ultimate by name, aces, AFK 
 
 test("the legend explains every column, mark, chip and label", () => {
   const all = text(legendTree());
-  for (const want of ["K/D/A", "ACS", "ADR", "TAKEN", "HITS H/B/L %", "FK·FD", "4K", "ACE", "RR", "People on the bot", "top ACS", "TOP FRAG", "MID", "BOTTOM FRAG", "signature ability", "ultimate", "AFK", "Spends", "Pistol Eco Buy", "Coach me", "Appeal"]) expect(all).toContain(want);
+  for (const want of ["K/D/A", "ACS", "ADR", "TAKEN", "H/B/L %", "FK·FD", "4K", "ACE", "RR", "People on the bot", "top ACS", "TOP FRAG", "MID", "BOTTOM FRAG", "signature ability", "ultimate", "AFK", "Spends", "Pistol Eco Buy", "Coach me", "Appeal"]) expect(all).toContain(want);
 });
 
 test("the legend's words come from the owner's lines file when it has them; the rest stay English", () => {

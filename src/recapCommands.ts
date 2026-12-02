@@ -14,6 +14,7 @@ import { type RecapInput, recapMessage, withCard } from "./notify/recapMessage.t
 import type { MatchPicker } from "./matchPicker.ts";
 import { findMatch, type LookupDeps, MAX_MATCH_NUMBER, parseMatchPick, type Person, playerChoices, resolvePlayer } from "./recapLookup.ts";
 import * as roster from "./roster.ts";
+import { fill, S } from "./strings.ts";
 
 export const JOIN_YES = "recap:join:yes";
 export const JOIN_NO = "recap:join:no";
@@ -201,9 +202,11 @@ export function createRecapCommands(deps: RecapCommandDeps) {
       const withTips = { ...input, tips };
       const message = withCard(recapMessage(withTips), png, withTips);
       const who = target.value.kind === "person" ? (target.value.person.riotName ?? target.value.person.discordUsername ?? "their") : `${target.value.account.name}#${target.value.account.tag}`;
-      const which = "matchId" in pick.value ? `match ${pick.value.matchId.slice(0, 8)}` : pick.value.n === 1 ? "latest match" : `match ${pick.value.n} back`;
+      const name = escapeMarkdown(who);
+      const which =
+        "matchId" in pick.value ? fill(S().matchById, { who: name, id: pick.value.matchId.slice(0, 8) }) : pick.value.n === 1 ? fill(S().latestMatch, { who: name }) : fill(S().matchBack, { who: name, n: pick.value.n });
       // On demand: mentions show names but ping nobody.
-      await i.editReply({ ...message, content: `**Recap** · ${escapeMarkdown(who)}'s ${which}`, allowedMentions: { parse: [] } });
+      await i.editReply({ ...message, content: `**${S().recap}** · ${which}`, allowedMentions: { parse: [] } });
     } catch (err) {
       log.warn("/recap failed", { error: err });
       const content =

@@ -9,7 +9,15 @@ import { createGemini, type Gemini } from "./gemini.ts";
 import { log } from "./log.ts";
 import { type MatchRecap, type RecapPlayer, teamResult } from "./recap.ts";
 import { queueName } from "./notify/recapMessage.ts";
-import { playerExtras } from "./verdict.ts";
+import { playerExtras, verdictLines } from "./verdict.ts";
+
+/** The tips come in the same language as the blame and praise lines (VERDICT_LANGUAGE / the lines file). */
+function tipLanguage(): string {
+  const language = verdictLines().language;
+  return language.toLowerCase() === "english"
+    ? "Write each tip in English."
+    : `Write each tip entirely in ${language}, the way ${language}-speaking players talk; English game words (ACS, ADR, K/D/A, HS, agent, ability and weapon names) are fine.`;
+}
 
 const TIP_MAX = 280;
 
@@ -64,9 +72,12 @@ export function coachPrompt(recap: MatchRecap, tracked: string[], names: Catalog
     "Rules: base every tip on their numbers compared with the rest of this lobby (name the numbers); one or two sentences, at most 240 characters; concrete and actionable;",
     "no generic praise, no greetings; don't invent anything the numbers don't show (no positions, utility usage or comms).",
     "Answer with the player's label exactly as given (P1, P2, ...), one entry per (COACH) player; write to them as \"you\".",
+    tipLanguage(),
     `Match: ${queueName(recap.queue)} on ${map}, ${recap.rounds} rounds, ${recap.lengthMinutes} min. Score: ${teams}.${result && result.kind !== "split" ? ` The coached team ${result.kind === "victory" ? "won" : result.kind === "defeat" ? "lost" : "drew"}.` : ""}`,
     "Players:",
     ...recap.players.map(line),
+    // The language again at the end, so the long player list doesn't pull the tips back into English.
+    `Remember: ${tipLanguage()}`,
   ].join("\n");
   return { prompt, labels };
 }

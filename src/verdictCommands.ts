@@ -29,6 +29,7 @@ import type { DiscordMessage } from "./notify/discord.ts";
 import type { RecapPlayer } from "./recap.ts";
 import type { MatchPicker } from "./matchPicker.ts";
 import { showChoices } from "./recapCommands.ts";
+import { S } from "./strings.ts";
 import { findMatch, type LookupDeps, MAX_MATCH_NUMBER, type MatchPick, matchById, parseMatchPick, type Person, recentMatches, resolvePlayer, type Target } from "./recapLookup.ts";
 import { type AppealCase, type Captions, type Judgement, judge, pickVerdict, type Verdict, type VerdictMode } from "./verdict.ts";
 
@@ -100,9 +101,9 @@ export function withVerdictButtons(message: DiscordMessage, key: string, header:
     content: header ? `-# ${header}\n${message.content}` : message.content,
     components: [
       new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(VERDICT_BUTTON.again + key).setLabel("🎲 Another line").setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId(VERDICT_BUTTON.appeal + key).setLabel("⚖️ Appeal").setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId(LEGEND_BUTTON).setLabel("📖 Legend").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(VERDICT_BUTTON.again + key).setLabel(S().anotherLine).setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(VERDICT_BUTTON.appeal + key).setLabel(S().appeal).setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(LEGEND_BUTTON).setLabel(S().legend).setStyle(ButtonStyle.Secondary),
       ),
     ],
   };

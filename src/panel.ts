@@ -41,6 +41,7 @@ import { SHOP_PREVIEW_MENU, SHOP_WISH_MENU } from "./notify/discord.ts";
 import { renderLegendCard } from "./notify/recapCard.ts";
 import { LEGEND_BUTTON } from "./notify/recapMessage.ts";
 import type { RecapActions } from "./recapCommands.ts";
+import { S } from "./strings.ts";
 import type { Roster, RosterEntry, Standing } from "./roster.ts";
 import { addEntry, MAX_ENTRIES, removeEntry } from "./wishlist.ts";
 
@@ -159,7 +160,7 @@ export function panelMessage(v: PanelView): { content: string; embeds: APIEmbed[
       button(ID.wishlist, "♥ Wishlist", ButtonStyle.Secondary, !hasShop),
       button(ID.preview, "▶ Preview a skin"),
       button(ID.help, "❓ How it works"),
-      button(ID.legend, "📖 Legend"),
+      button(ID.legend, S().legend),
     ),
   ];
   const account: MessageActionRowComponentBuilder[] = [];
