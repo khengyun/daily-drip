@@ -68,7 +68,7 @@ function fakePd(opts: { matches: MatchRecap[]; rr?: Record<string, RrUpdate[]> }
   return pd;
 }
 
-function setup(roster: Roster, pd: PdApi | null, henrik: Henrik | null = null) {
+function setup(roster: Roster, pd: PdApi | null, henrik: Henrik | null = null, extra: Partial<Parameters<typeof createRecapPoller>[0]> = {}) {
   let t = T0;
   const recap: RecapState = { ...emptyRecapState(), roster };
   const posts: DiscordMessage[] = [];
@@ -86,6 +86,7 @@ function setup(roster: Roster, pd: PdApi | null, henrik: Henrik | null = null) {
     },
     edit: async (id, message) => void edits.push({ id, message }),
     now: () => t,
+    ...extra,
   });
   return { poller, recap, posts, edits, advance: (ms: number) => (t += ms) };
 }
@@ -222,4 +223,25 @@ test("a failed post records nothing, so the next poll tries again", async () => 
   fail = false;
   await poller.poll(roster[OWNER]!, { sweep: false });
   expect(posts).toHaveLength(1);
+});
+
+test("two tracked teammates get the verdict as a reply to their recap; a tracked player alone doesn't", async () => {
+  const calls: { match: string; tracked: string[]; replyTo: string }[] = [];
+  const verdict = async (recap: MatchRecap, tracked: string[], replyTo: string) => void calls.push({ match: recap.matchId, tracked, replyTo });
+  const together = setup(rosterWithOwnerAndMember(), fakePd({ matches: [match("m-1")] }), null, { verdict });
+  await together.poller.poll(together.recap.roster[OWNER]!, { sweep: false });
+  expect(calls).toEqual([{ match: "m-1", tracked: ["p-owner", "p-member"], replyTo: "msg-1" }]);
+
+  calls.length = 0;
+  const apart = { ...match("m-2"), players: [player("p-owner"), player("p-member", "Red"), player("p-x"), player("p-y", "Red")] };
+  const split = setup(rosterWithOwnerAndMember(), fakePd({ matches: [apart] }), null, { verdict });
+  await split.poller.poll(split.recap.roster[OWNER]!, { sweep: false });
+  expect(split.posts).toHaveLength(1);
+  expect(calls).toEqual([]);
+});
+
+test("a failing verdict doesn't undo the recap", async () => {
+  const x = setup(rosterWithOwnerAndMember(), fakePd({ matches: [match("m-1")] }), null, { verdict: async () => { throw new Error("boom"); } });
+  await x.poller.poll(x.recap.roster[OWNER]!, { sweep: false });
+  expect(x.recap.postedMatches[0]?.matchId).toBe("m-1");
 });

@@ -5,18 +5,11 @@
 // Riot ID or Discord name. Tips are cached per match, so the RR edit of a recap doesn't ask again.
 
 import type { CatalogNames } from "./catalog.ts";
-import { addSecret, log } from "./log.ts";
+import { createGemini, type Gemini } from "./gemini.ts";
+import { log } from "./log.ts";
 import { type MatchRecap, type RecapPlayer, teamResult } from "./recap.ts";
 import { queueName } from "./notify/recapMessage.ts";
 
-// gemini-flash-latest answered 503 ("high demand") every time on 2026-12-02; 2.5 Flash took under 1 s.
-/**
- * Tried in order, newest first (Google's models page, 2026-12-02: Gemini 4 Hydrogen is recommended
- * for new projects, 3.6 Flash is the newest Flash that answered, 3.5 Flash-Lite is fast and always
- * answered). gemini-2.5-flash was shut down on 2026-12-01 and now routes to 3.5 Flash-Lite.
- * GEMINI_MODEL replaces the chain: one model, or several separated by commas.
- */
-export const DEFAULT_GEMINI_MODELS = ["gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash-lite"] as const;
 const TIP_MAX = 280;
 
 export interface CoachDeps {
@@ -24,6 +17,8 @@ export interface CoachDeps {
   model?: string;
   fetch?: typeof fetch;
   timeoutMs?: number;
+  /** A shared Gemini client; otherwise one is made from the fields above. */
+  gemini?: Gemini;
 }
 
 export type Tips = Record<string, string>;
@@ -73,60 +68,22 @@ export function coachPrompt(recap: MatchRecap, tracked: string[], names: Catalog
 }
 
 export function createCoach(deps: CoachDeps): Coach {
-  addSecret(deps.key);
-  const models = deps.model ? deps.model.split(",").map((m) => m.trim()).filter(Boolean) : [...DEFAULT_GEMINI_MODELS];
-  const fetchFn = deps.fetch ?? fetch;
+  const gemini = deps.gemini ?? createGemini(deps);
   const cache = new Map<string, Promise<Tips>>();
-
-  function generate(m: string, prompt: string, coached: string[]): Promise<Response> {
-    return fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": deps.key },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.4,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "ARRAY",
-            // The label exactly ("P3"): without the enum, models answer with agent names.
-            items: { type: "OBJECT", properties: { player: { type: "STRING", enum: coached }, tip: { type: "STRING" } }, required: ["player", "tip"] },
-          },
-        },
-      }),
-      signal: AbortSignal.timeout(deps.timeoutMs ?? 15_000),
-    });
-  }
 
   async function ask(recap: MatchRecap, tracked: string[], names: CatalogNames | null): Promise<Tips> {
     const { prompt, labels } = coachPrompt(recap, tracked, names);
     const coached = tracked.flatMap((puuid) => labels.get(puuid) ?? []);
     if (coached.length === 0) return {};
-    // A busy answer (429, 5xx), a timeout or a network error moves on: the model once more, then the
-    // fallback. Anything else (a bad key, a bad request) stops.
-    // Each model in turn until one answers. Busy (5xx), out of quota (429), gone (404), a timeout or
-    // a network error moves on to the next; a bad request or a bad key (400, 401, 403) stops.
-    let res: Response | null = null;
-    const failures: string[] = [];
-    for (const m of models) {
-      try {
-        res = await generate(m, prompt, coached);
-      } catch (err) {
-        res = null;
-        failures.push(`${m} ${err instanceof Error ? err.name : "error"}`);
-        continue;
-      }
-      if (res.ok) {
-        log.info("coach tips written", { model: m, players: coached.length, ...(failures.length ? { skipped: failures.join(", ") } : {}) });
-        break;
-      }
-      failures.push(`${m} ${res.status}`);
-      if ([400, 401, 403].includes(res.status)) break;
-    }
-    if (!res?.ok) throw new Error(`Gemini failed (${failures.join(", ")})`);
-    const body = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-    const text = body.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
-    const answers = JSON.parse(text) as unknown;
+    const answers = await gemini.json(
+      prompt,
+      {
+        type: "ARRAY",
+        // The label exactly ("P3"): without the enum, models answer with agent names.
+        items: { type: "OBJECT", properties: { player: { type: "STRING", enum: coached }, tip: { type: "STRING" } }, required: ["player", "tip"] },
+      },
+      { what: "coach tips" },
+    );
     const byLabel = new Map([...labels].map(([puuid, label]) => [label, puuid]));
     const tips: Tips = {};
     for (const a of Array.isArray(answers) ? answers : []) {

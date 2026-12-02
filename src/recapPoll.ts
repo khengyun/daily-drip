@@ -52,6 +52,8 @@ export interface RecapPollDeps {
   card?: (input: RecapInput) => Promise<Uint8Array | null>;
   /** The coach's tips by PUUID; {} (or a failure) means none. */
   tips?: (input: RecapInput) => Promise<Record<string, string>>;
+  /** After a recap with two or more tracked teammates: the verdict, as a reply to it. Failures are logged. */
+  verdict?: (recap: MatchRecap, tracked: string[], recapMessageId: string) => Promise<void>;
   now?: () => number;
 }
 
@@ -168,6 +170,12 @@ export function createRecapPoller(deps: RecapPollDeps): RecapPoller {
     recaps.set(recap.matchId, recap);
     await deps.save();
     log.info("recap posted", { match: recap.matchId.slice(0, 8), queue: recap.queue, tracked: tracked.length, late });
+    // The squad's verdict: only when two or more tracked players were on one team, and not for late finds.
+    const teams = new Map<string, number>();
+    for (const p of recap.players) if (tracked.includes(p.puuid)) teams.set(p.teamId, (teams.get(p.teamId) ?? 0) + 1);
+    if (deps.verdict && !late && [...teams.values()].some((n) => n >= 2)) {
+      await deps.verdict(recap, tracked, messageId).catch((err: unknown) => log.warn("verdict failed", { error: err }));
+    }
   }
 
   /** Posted matches still waiting for RR: try again, edit when it arrives or when giving up. */

@@ -21,6 +21,8 @@ export interface DiscordMessage {
   allowedMentions: MessageMentionOptions;
   /** Attachments, e.g. the recap card; an embed shows one with image.url "attachment://<name>". */
   files?: { attachment: Buffer; name: string }[];
+  /** Post as a reply to this message (channel posts only). */
+  replyTo?: string;
 }
 
 const vp = (amount: number) => `${new Intl.NumberFormat("en-US").format(amount)} VP`;
@@ -140,7 +142,8 @@ export class DisallowedIntentsError extends Error {
  * make login() fail: the shard just disconnects and "ready" never comes, so that is raced here.
  */
 export async function startDiscord(token: string, options: { presences?: boolean } = {}): Promise<Client<true>> {
-  const intents = [GatewayIntentBits.Guilds, ...(options.presences ? [GatewayIntentBits.GuildPresences] : [])];
+  // Voice states (not privileged): who's in a voice channel, for /praise and /blame's squad.
+  const intents = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, ...(options.presences ? [GatewayIntentBits.GuildPresences] : [])];
   const client = new Client({ intents });
   const ready = new Promise<Client<true>>((resolve, reject) => {
     client.once(Events.ClientReady, resolve);
@@ -168,7 +171,8 @@ export function createChannelPoster(client: Client, channelId: string) {
   }
   return {
     async post(message: DiscordMessage): Promise<string> {
-      return (await (await channel()).send(message)).id;
+      const { replyTo, ...rest } = message;
+      return (await (await channel()).send(replyTo ? { ...rest, reply: { messageReference: replyTo, failIfNotExists: false } } : rest)).id;
     },
     async edit(messageId: string, message: DiscordMessage): Promise<void> {
       // With new files, replace the old attachments instead of adding to them.

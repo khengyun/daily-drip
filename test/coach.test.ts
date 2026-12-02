@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { CatalogNames } from "../src/catalog.ts";
-import { coachPrompt, createCoach, DEFAULT_GEMINI_MODELS } from "../src/coach.ts";
+import { coachPrompt, createCoach } from "../src/coach.ts";
+import { DEFAULT_GEMINI_MODELS } from "../src/gemini.ts";
 import type { MatchRecap, RecapPlayer } from "../src/recap.ts";
 
 const names: CatalogNames = { maps: { "/Game/Maps/Ascent/Ascent": "Ascent" }, agents: { jett: "Jett" }, ranks: {} };

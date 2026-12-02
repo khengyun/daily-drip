@@ -20,6 +20,8 @@ const schema = z.object({
     .string()
     .regex(/^[a-z]+(,[a-z]+)*$/, "comma-separated queue names, e.g. competitive,unrated,swiftplay")
     .default("competitive,unrated,swiftplay"),
+  // After a recap with two or more tracked teammates, reply with the squad's MVP and bottom frag.
+  RECAP_VERDICT: z.enum(["on", "off"]).default("on"),
   // HenrikDev key for recaps of followed friends (Match Recap Spec). Without it, only the linked tier.
   HENRIK_API_KEY: z.string().min(10, "looks too short for a HenrikDev key").optional(),
   // The coach (src/coach.ts): tips under each recap, written by Gemini. Off without a key.

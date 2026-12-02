@@ -15,14 +15,18 @@ import { addSecret, log } from "./log.ts";
 import { createMemberScheduler } from "./memberScheduler.ts";
 import { createHenrik } from "./henrik.ts";
 import { canStartLink, completeLink, fetchMemberShop, linkDeadText, type MemberDeps, memberSession } from "./members.ts";
-import { checkDiscordSetup, createChannelPoster, createPersonNotifier, DisallowedIntentsError, DiscordSetupError, startDiscord } from "./notify/discord.ts";
+import { checkDiscordSetup, createChannelPoster, type DiscordMessage, createPersonNotifier, DisallowedIntentsError, DiscordSetupError, startDiscord } from "./notify/discord.ts";
 import type { Notifier } from "./notify/notifier.ts";
 import { postShop } from "./post.ts";
-import { createCoach, DEFAULT_GEMINI_MODELS } from "./coach.ts";
-import { loadArt, renderRecapCard } from "./notify/recapCard.ts";
+import { createCoach } from "./coach.ts";
+import { createGemini, DEFAULT_GEMINI_MODELS } from "./gemini.ts";
+import { loadArt, renderRecapCard, renderVerdictCard } from "./notify/recapCard.ts";
 import type { RecapInput } from "./notify/recapMessage.ts";
 import { createRecapCommands, listenForRecapCommands, recapCommand } from "./recapCommands.ts";
 import type { Person } from "./recapLookup.ts";
+import type { RecapPlayer } from "./recap.ts";
+import { type Captions, cannedCaptions, captions, pickVerdict, type Verdict } from "./verdict.ts";
+import { blameCommand, listenForVerdictCommands, praiseCommand, verdictMessage } from "./verdictCommands.ts";
 import { createRecapPoller, type PdApi } from "./recapPoll.ts";
 import { createRecapScheduler, isPlayingValorant } from "./recapScheduler.ts";
 import { authenticate } from "./riot/auth.ts";
@@ -94,7 +98,7 @@ const client = await startDiscord(config.DISCORD_TOKEN, { presences: recapOn })
 log.info("connected to Discord", { as: client.user.tag });
 try {
   await checkDiscordSetup(client, config.DISCORD_GUILD_ID, config.DISCORD_CHANNEL_ID);
-  await registerCommands(client, config.DISCORD_GUILD_ID, memberDeps !== null, recapOn ? [recapCommand] : []);
+  await registerCommands(client, config.DISCORD_GUILD_ID, memberDeps !== null, recapOn ? [recapCommand, praiseCommand, blameCommand] : []);
 } catch (err) {
   log.error(`Discord setup: ${err instanceof DiscordSetupError ? err.message : String(err)}`);
   await client.destroy();
@@ -293,11 +297,31 @@ function startRecaps() {
   };
 
   // The coach: Gemini's tips under each recap, when GEMINI_API_KEY is set. Bounded like the card.
-  const coach = config.GEMINI_API_KEY ? createCoach({ key: config.GEMINI_API_KEY, model: config.GEMINI_MODEL }) : null;
+  const gemini = config.GEMINI_API_KEY ? createGemini({ key: config.GEMINI_API_KEY, model: config.GEMINI_MODEL }) : null;
+  const coach = gemini && config.GEMINI_API_KEY ? createCoach({ key: config.GEMINI_API_KEY, gemini }) : null;
   const tips = coach
     ? (input: RecapInput) =>
         Promise.race([coach.tips(input.recap, input.tracked, input.names), new Promise<Record<string, string>>((resolve) => setTimeout(() => resolve({}), 45_000))])
     : undefined;
+
+  // Praise and blame (src/verdict.ts): captions (Gemini, else built-in lines), the card, the pings.
+  const buildVerdict = async (v: Verdict): Promise<DiscordMessage> => {
+    const known = people();
+    const inMatch = known.filter((p) => v.recap.players.some((x) => x.puuid === p.puuid));
+    const discordIds = Object.fromEntries(inMatch.map((p) => [p.puuid, p.discordUserId]));
+    const riotNames = Object.fromEntries(inMatch.flatMap((p) => (p.riotName ? [[p.puuid, p.riotName]] : [])));
+    const names = catalog?.names ?? null;
+    const nameOf = (p: RecapPlayer) => (p.riotName ?? riotNames[p.puuid] ?? names?.agents[p.agentId] ?? "Player").split("#")[0] as string;
+    const lines = await Promise.race([captions(v, names, nameOf, gemini), new Promise<Captions>((resolve) => setTimeout(() => resolve(cannedCaptions(v, nameOf)), 40_000))]);
+    const png = await Promise.race([
+      (async () => renderVerdictCard({ verdict: v, captions: lines, names, riotNames, art: await loadArt(v.recap, names) }))(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 30_000)),
+    ]).catch((err: unknown) => {
+      log.warn("verdict card failed; posting the text", { error: err });
+      return null;
+    });
+    return verdictMessage(v, lines, png, discordIds, nameOf);
+  };
 
   const poller = createRecapPoller({
     recap: state.recap,
@@ -310,6 +334,16 @@ function startRecaps() {
     edit: poster.edit,
     card,
     tips,
+    // After a match with two or more tracked teammates: MVP and bottom frag, as a reply to the recap.
+    verdict:
+      config.RECAP_VERDICT === "on"
+        ? async (recap, tracked, recapMessageId) => {
+            const v = pickVerdict(recap, tracked, "both");
+            if (v?.pool !== "squad") return;
+            await poster.post({ ...(await buildVerdict(v)), replyTo: recapMessageId });
+            log.info("verdict posted", { match: recap.matchId.slice(0, 8), squad: v.ranked.length });
+          }
+        : undefined,
   });
   const scheduler = createRecapScheduler({
     entries: () => active(state.recap.roster),
@@ -353,6 +387,15 @@ function startRecaps() {
       tips,
     }),
   );
+
+  // /praise and /blame: the squad is who's in the caller's voice channel, else everyone the bot knows.
+  const voiceMates = (userId: string): string[] | null => {
+    const g = client.guilds.cache.get(config.DISCORD_GUILD_ID);
+    const channelId = g?.voiceStates.cache.get(userId)?.channelId;
+    if (!g || !channelId) return null;
+    return [...g.voiceStates.cache.values()].filter((s) => s.channelId === channelId).map((s) => s.id);
+  };
+  listenForVerdictCommands(client, { people, lookup: { pd, henrik }, voiceMates, build: buildVerdict });
 
   // Presence decides when to poll. Seed it from who is playing right now, then follow the updates.
   const guild = client.guilds.cache.get(config.DISCORD_GUILD_ID);

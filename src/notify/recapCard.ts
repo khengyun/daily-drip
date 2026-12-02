@@ -14,6 +14,7 @@ import satori from "satori";
 import type { CatalogNames } from "../catalog.ts";
 import type { MatchRecap, RecapPlayer } from "../recap.ts";
 import { teamByAcs, teamResult } from "../recap.ts";
+import type { Captions, Verdict } from "../verdict.ts";
 import type { RrState } from "./recapMessage.ts";
 import { queueName } from "./recapMessage.ts";
 
@@ -421,4 +422,100 @@ export async function renderRecapCard(input: CardInput, scale = 1): Promise<{ sv
   const svg = compose(svg0, WIDTH, height, input.art?.map ?? null);
   const png = new Resvg(svg, { fitTo: { mode: "zoom", value: scale }, background: T.ground }).render().asPng();
   return { svg, png, height };
+}
+
+// ---------- the verdict card (praise and blame) ----------
+
+export interface VerdictCardInput {
+  verdict: Verdict;
+  captions: Captions;
+  names: CatalogNames | null;
+  /** Riot IDs the bot knows, for blank names. */
+  riotNames?: Record<string, string>;
+  art?: CardArt;
+}
+
+const VERDICT_WIDTH = 1200;
+
+export function verdictTree(input: VerdictCardInput): Node {
+  const { verdict: v, names, art } = input;
+  const map = v.recap.mapName ?? names?.maps[v.recap.mapId] ?? names?.maps[v.recap.mapId.toLowerCase()] ?? "Unknown map";
+  const mine = v.recap.teams.find((t) => t.teamId === v.teamId);
+  const theirs = v.recap.teams.find((t) => t.teamId !== v.teamId);
+  const agentName = (p: RecapPlayer) => names?.agents[p.agentId] ?? "Agent";
+  const riotName = (p: RecapPlayer) => p.riotName ?? input.riotNames?.[p.puuid] ?? null;
+  const panels = [
+    v.best ? { p: v.best, label: "MVP", emoji: "👑", caption: input.captions.best, warm: true } : null,
+    v.worst ? { p: v.worst, label: "Bottom frag", emoji: "💀", caption: input.captions.worst, warm: false } : null,
+  ].filter((x) => x !== null);
+  const inner = VERDICT_WIDTH - 2 * PAD;
+  const panelWidth = panels.length === 2 ? (inner - 24) / 2 - 2 * 28 - 2 : inner - 2 * 28 - 2;
+
+  const panel = (x: (typeof panels)[number]) => {
+    const name = riotName(x.p);
+    const stat = (label: string, value: string) =>
+      el("div", { flexDirection: "column", gap: 2 }, overline(label), el("div", { ...mono, fontSize: 26, fontWeight: 600, color: T.ink }, value));
+    return el(
+      "div",
+      {
+        width: panelWidth,
+        flexDirection: "column",
+        gap: 18,
+        padding: 28,
+        borderRadius: 26,
+        ...(x.warm
+          ? { backgroundImage: `linear-gradient(160deg, ${T.halo1}33, ${T.halo2}1f 45%, ${T.glassFillStrong} 80%)`, border: `1px solid ${T.halo1}66`, boxShadow: T.haloGlow }
+          : { backgroundColor: T.dangerSoft, border: `1px solid ${T.danger}55`, boxShadow: T.glassFloat }),
+      },
+      el("div", { alignItems: "center", justifyContent: "space-between" },
+        el("div", { ...mono, fontSize: 20, fontWeight: 600, letterSpacing: 3, textTransform: "uppercase", color: x.warm ? T.halo1 : T.danger }, x.label),
+        el("div", { fontSize: 56 }, x.emoji),
+      ),
+      el("div", { alignItems: "center", gap: 22 },
+        agentIcon(art, x.p, 112, 24),
+        el("div", { flexDirection: "column", gap: 4 },
+          el("div", { fontFamily: "Bricolage", fontWeight: 800, fontSize: 42, color: T.ink, letterSpacing: -1 }, (name ?? agentName(x.p)).split("#")[0]?.slice(0, 18) ?? ""),
+          el("div", { ...sans, fontSize: 20, color: T.inkMuted }, `${name?.includes("#") ? `#${name.split("#")[1]} · ` : ""}${agentName(x.p)}`),
+        ),
+      ),
+      el("div", { gap: 34 },
+        stat("ACS", String(x.p.acs ?? "—")),
+        stat("K/D/A", x.p.kills === null ? "—" : `${x.p.kills}/${x.p.deaths}/${x.p.assists}`),
+        stat("KAST", x.p.kast === null || x.p.kast === undefined ? "—" : `${x.p.kast}%`),
+        stat("ADR", String(x.p.adr ?? "—")),
+      ),
+      x.caption ? el("div", { ...sans, fontSize: 24, lineHeight: 1.35, color: T.ink }, `“${x.caption}”`) : null,
+    );
+  };
+
+  return el(
+    "div",
+    {
+      width: inner,
+      flexDirection: "column",
+      gap: 26,
+      padding: PAD,
+      backgroundImage: [
+        `radial-gradient(circle at 8% 0%, ${T.halo1}55 0%, transparent 38%)`,
+        `radial-gradient(circle at 30% 6%, ${T.halo2}40 0%, transparent 34%)`,
+        `radial-gradient(circle at 100% 100%, ${T.danger}24 0%, transparent 40%)`,
+      ].join(", "),
+    },
+    el("div", { flexDirection: "column", gap: 6 },
+      overline("The verdict", T.ink),
+      el("div", { alignItems: "baseline", gap: 16 },
+        el("div", { fontFamily: "Bricolage", fontWeight: 800, fontSize: 52, color: T.ink, letterSpacing: -1 }, map),
+        el("div", { ...sans, fontSize: 22, color: T.inkMuted }, [mine && theirs ? `${mine.roundsWon}–${theirs.roundsWon}` : "", queueName(v.recap.queue)].filter(Boolean).join("  ·  ")),
+      ),
+    ),
+    el("div", { gap: 24 }, ...panels.map(panel)),
+    overline(`daily-drip · ranked by ACS ${v.pool === "squad" ? `among the squad (${v.ranked.length})` : "across the whole team"} · match ${v.recap.matchId.slice(0, 8)}`, T.lineStrong),
+  );
+}
+
+export async function renderVerdictCard(input: VerdictCardInput): Promise<Uint8Array> {
+  const [loadedFonts] = await Promise.all([fonts(), wasm()]);
+  const svg0 = await satori(verdictTree(input) as never, { width: VERDICT_WIDTH, fonts: loadedFonts, loadAdditionalAsset: loadGlyphs() as never });
+  const height = Number(svg0.match(/height="(\d+(?:\.\d+)?)"/)?.[1] ?? 700);
+  return new Resvg(compose(svg0, VERDICT_WIDTH, height, input.art?.map ?? null), { background: T.ground }).render().asPng();
 }
