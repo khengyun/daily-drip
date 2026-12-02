@@ -4,7 +4,7 @@
 // Ranked by ACS, then KAST, then kills minus deaths. Pure apart from the optional Gemini call.
 
 import type { CatalogNames } from "./catalog.ts";
-import type { Gemini } from "./gemini.ts";
+import { type Gemini, GeminiAnswerError } from "./gemini.ts";
 import { log } from "./log.ts";
 import type { MatchRecap, RecapPlayer } from "./recap.ts";
 
@@ -353,8 +353,9 @@ async function askChecked<T>(gemini: Gemini, prompt: Prompt, schema: unknown, wh
       // The cap stops a runaway answer early; a cut-off one isn't valid JSON, and counts as a failed attempt.
       answer = await gemini.json(prompt.user, schema, { temperature: 1, what, system: prompt.system, maxOutputTokens: 1024 });
     } catch (err) {
-      if (!(err instanceof SyntaxError)) throw err;
-      log.info("Gemini's answer wasn't valid JSON (cut off or runaway)", { what, attempt });
+      // An answer that came back unusable (blocked, cut off, not JSON) is a failed attempt; no answer at all isn't.
+      if (!(err instanceof GeminiAnswerError)) throw err;
+      log.info("Gemini's answer couldn't be used", { what, attempt, reason: err.message });
       continue;
     }
     const ok = accept(answer);
