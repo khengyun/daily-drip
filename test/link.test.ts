@@ -5,12 +5,8 @@ import {
   handleLinkCommand,
   handleLinkModal,
   handlePasteButton,
-  handlePreviewAutocomplete,
-  handlePreviewCommand,
-  type PreviewInteraction,
   handleShopCommand,
   handleUnlinkCommand,
-  handleWishlistCommand,
   LINK_ADDRESS_FIELD,
   LINK_MODAL,
   LINK_PASTE_BUTTON,
@@ -18,8 +14,8 @@ import {
   type MemberCommands,
   pasteModal,
   UNLINKED,
+  previewSkin,
   type UserShop,
-  type WishlistInteraction,
 } from "../src/commands.ts";
 import { buildCatalogEntries, type Catalog } from "../src/catalog.ts";
 import { linkDeadText } from "../src/members.ts";
@@ -104,10 +100,10 @@ function deps(members?: Partial<MemberCommands>, friend: UserShop | null = membe
   return d;
 }
 
-test("with linking on, a stranger is told to /link instead of 'owner only'", async () => {
+test("with linking on, a stranger is told to link in /drip instead of 'owner only'", async () => {
   const { interaction: i, events } = interaction(STRANGER);
   await handleShopCommand(i, deps({}));
-  expect(events).toEqual([{ kind: "reply", options: { content: expect.stringContaining("/link"), flags: MessageFlags.Ephemeral } }]);
+  expect(events).toEqual([{ kind: "reply", options: { content: expect.stringContaining("Link Riot account"), flags: MessageFlags.Ephemeral } }]);
 });
 
 test("a member's /shop is their own shop, in public, named but without a ping", async () => {
@@ -138,17 +134,6 @@ test("a member whose sign-in died is told to link again", async () => {
   await handleShopCommand(i, deps({}, friend));
   expect(events.map((e) => e.kind)).toEqual(["defer", "edit"]);
   expect(events[1]?.options.content).toBe(linkDeadText());
-});
-
-test("a member's /wishlist edits their own list, not the owner's", async () => {
-  const friend = memberShop();
-  const d = deps({}, friend);
-  const { interaction: i } = interaction(FRIEND, {
-    options: { getSubcommand: () => "add", getString: (name: string) => (name === "weapon" ? "any" : "Reaver") },
-  });
-  await handleWishlistCommand(i as unknown as WishlistInteraction, d);
-  expect(friend.wishlist).toEqual(["Reaver"]);
-  expect(d.ownerWishlist).toEqual([]);
 });
 
 test("/link without TOKEN_KEY says linking isn't set up", async () => {
@@ -258,54 +243,36 @@ const previewCatalog = (): Catalog => ({
 
 function previewInteraction(skin: string | null, level: number | null) {
   const { interaction: base, events } = interaction(STRANGER);
-  const i = { ...base, options: { getString: (n: string) => (n === "skin" ? skin : null), getInteger: (n: string) => (n === "level" ? level : null) } };
-  return { i: i as unknown as PreviewInteraction, events };
+  return { i: base, events, skin, level };
 }
 
-test("/preview works for anyone: the card, then the fully upgraded video as a follow-up", async () => {
+test("a skin preview works for anyone, only for them: the card, then the fully upgraded video as a follow-up", async () => {
   const { i, events } = previewInteraction("Imperium Vandal", null);
-  await handlePreviewCommand(i, { ...deps(undefined), catalog: previewCatalog });
+  await previewSkin(i, { ...deps(undefined), catalog: previewCatalog }, "Imperium Vandal", null);
   expect(events.map((e) => e.kind)).toEqual(["reply", "followUp"]);
+  expect(events[0]?.options.flags).toBe(MessageFlags.Ephemeral);
+  expect(events[1]?.options.flags).toBe(MessageFlags.Ephemeral);
   expect(events[0]?.options.content).toBe("**Preview** · Imperium Vandal · fully upgraded");
   expect(events[0]?.options.embeds[0].title).toBe("Imperium Vandal");
   expect(events[0]?.options.embeds[0].description).not.toContain("VP");
   expect(events[1]?.options.content).toBe("Imperium Vandal (fully upgraded)\nhttps://video.example/imperium-vandal-level2.mp4");
 });
 
-test("/preview with a level shows that level and its own video", async () => {
+test("a preview at a level shows that level and its own video", async () => {
   const { i, events } = previewInteraction("Imperium Vandal", 1);
-  await handlePreviewCommand(i, { ...deps(undefined), catalog: previewCatalog });
+  await previewSkin(i, { ...deps(undefined), catalog: previewCatalog }, "Imperium Vandal", 1);
   expect(events[0]?.options.content).toBe("**Preview** · Imperium Vandal · level 1 of 2: Base");
   expect(events[1]?.options.content).toBe("Imperium Vandal (level 1: Base)\nhttps://video.example/imperium-vandal-level1.mp4");
 });
 
-test("/preview of a skin without a video says so and sends no follow-up; a bad name is answered privately", async () => {
+test("a preview of a skin without a video says so and sends no follow-up; a bad name is answered privately", async () => {
   const judge = previewInteraction("Celestial Judge", null);
-  await handlePreviewCommand(judge.i, { ...deps(undefined), catalog: previewCatalog });
+  await previewSkin(judge.i, { ...deps(undefined), catalog: previewCatalog }, "Celestial Judge", null);
   expect(judge.events.map((e) => e.kind)).toEqual(["reply"]);
   expect(judge.events[0]?.options.content).toContain("Riot has no preview video for this skin");
 
   const bad = previewInteraction("Kuronami", null);
-  await handlePreviewCommand(bad.i, { ...deps(undefined), catalog: previewCatalog });
+  await previewSkin(bad.i, { ...deps(undefined), catalog: previewCatalog }, "Kuronami", null);
   expect(bad.events[0]?.options.flags).toBe(MessageFlags.Ephemeral);
 });
 
-test("/preview autocomplete: skin names, then the chosen skin's levels with what each adds", async () => {
-  const answers: unknown[] = [];
-  const ac = (name: string, value: string | number, skin: string | null) => ({
-    options: { getFocused: () => ({ name, value }), getString: (n: string) => (n === "skin" ? skin : null) },
-    respond: async (c: unknown) => void answers.push(c),
-  });
-  const d = { ...deps(undefined), catalog: previewCatalog, storeSkins: () => [{ name: "Imperium Vandal", weapon: "Vandal" }, { name: "Celestial Judge", weapon: "Judge" }] };
-  await handlePreviewAutocomplete(ac("skin", "imp", null), d);
-  await handlePreviewAutocomplete(ac("level", "", "Imperium Vandal"), d);
-  await handlePreviewAutocomplete(ac("level", "", "nope"), d);
-  expect(answers).toEqual([
-    [{ name: "Imperium Vandal", value: "Imperium Vandal" }],
-    [
-      { name: "Level 1 of 2: Base", value: 1 },
-      { name: "Level 2 of 2: Kill banner", value: 2 },
-    ],
-    [],
-  ]);
-});

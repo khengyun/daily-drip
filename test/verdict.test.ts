@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import type { Gemini } from "../src/gemini.ts";
 import type { MatchRecap, RecapPlayer } from "../src/recap.ts";
-import { cannedCaptions, cannedJudgement, captionPrompt, captions, judge, judgementLine, judgementPrompt, pickVerdict, rank } from "../src/verdict.ts";
-import { JUDGEMENT_FILE, judgementMessage, matchTogether, VERDICT_FILE, verdictMessage } from "../src/verdictCommands.ts";
+import { cannedAppeal, cannedCaptions, cannedJudgement, DEFAULT_LINES, setVerdictLines, verdictLines, captionPrompt, captions, judge, judgementLine, judgementPrompt, pickVerdict, rank } from "../src/verdict.ts";
+import { JUDGEMENT_FILE, judgementMessage, keepVerdict, matchTogether, VERDICT_BUTTON, VERDICT_FILE, verdictMessage, withVerdictButtons } from "../src/verdictCommands.ts";
+import { RECAP_BUTTON, recapMessage } from "../src/notify/recapMessage.ts";
 import type { Person } from "../src/recapLookup.ts";
 import type { Henrik } from "../src/henrik.ts";
 
@@ -120,4 +121,53 @@ test("the match played together: the newest one in both recent histories", async
   const deps = { pd: null, henrik };
   expect(await matchTogether({ kind: "person", person: person("p1") }, { kind: "person", person: person("p2") }, deps)).toBe("m-4");
   expect(await matchTogether({ kind: "person", person: person("p1") }, { kind: "person", person: person("p3") }, deps)).toBeNull();
+});
+
+test("🎲 Another line (a new variant) gives a different one", () => {
+  const j = judge(recap, "rando", "blame")!;
+  expect(cannedJudgement(j, nameOf, 1)).not.toBe(cannedJudgement(j, nameOf, 0));
+  const v = pickVerdict(recap, ["me", "mate"], "both", "me")!;
+  expect(cannedCaptions(v, nameOf, 1)).not.toEqual(cannedCaptions(v, nameOf, 0));
+});
+
+test("the owner's lines file replaces any built-in lines, and the language goes to Gemini", () => {
+  try {
+    setVerdictLines({ language: "Klingon", slang: "Qapla'", judged: { blame: { bottom: ["{name} brought dishonour: {acs} ACS"] } }, praise: [], appeal: "nonsense" });
+    const j = judge(recap, "rando", "blame")!;
+    expect(cannedJudgement(j, nameOf)).toBe("rando brought dishonour: 90 ACS");
+    // Missing or malformed parts keep the defaults.
+    expect(verdictLines().praise).toEqual(DEFAULT_LINES.praise);
+    expect(verdictLines().appeal).toEqual(DEFAULT_LINES.appeal);
+    expect(verdictLines().judged.blame.mid).toEqual(DEFAULT_LINES.judged.blame.mid);
+    expect(judgementPrompt(j, null)).toContain("in Klingon, the casual way Klingon-speaking VALORANT players talk (Qapla')");
+    // The setting wins over the file's language.
+    setVerdictLines({ language: "Klingon" }, "Elvish");
+    expect(verdictLines().language).toBe("Elvish");
+  } finally {
+    setVerdictLines(null);
+  }
+  expect(verdictLines()).toEqual(DEFAULT_LINES);
+});
+
+test("the appeal: a defence for the blamed, an objection for the praised, with their name and numbers", () => {
+  const defence = cannedAppeal({ mode: "blame", recap, player: recap.players[0]! }, nameOf);
+  expect(defence.startsWith("⚖️")).toBe(true);
+  expect(defence).not.toMatch(/[{}]/);
+  const objection = cannedAppeal({ mode: "praise", recap, player: recap.players[1]! }, nameOf);
+  expect(objection).toContain("mate");
+});
+
+test("verdict posts carry 🎲 Another line and ⚖️ Appeal with their key, and the header on top", () => {
+  const key = keepVerdict({ kind: "judgement", j: judge(recap, "me", "blame")!, variant: 0, header: "h" });
+  const m = withVerdictButtons({ content: "body", embeds: [], allowedMentions: { parse: [] } }, key, "Your latest match together");
+  expect(m.content).toBe("-# Your latest match together\nbody");
+  const ids = m.components![0]!.toJSON().components.map((c) => (c as { custom_id: string }).custom_id);
+  expect(ids).toEqual([VERDICT_BUTTON.again + key, VERDICT_BUTTON.appeal + key]);
+  expect(ids.every((id) => id.length <= 100)).toBe(true);
+});
+
+test("recaps carry 👑 Praise, 💀 Blame and 🧠 Coach me for their match", () => {
+  const m = recapMessage({ recap, tracked: ["me"], rr: {}, names: null });
+  const ids = m.components![0]!.toJSON().components.map((c) => (c as { custom_id: string }).custom_id);
+  expect(ids).toEqual([RECAP_BUTTON.praise + "m-1", RECAP_BUTTON.blame + "m-1", RECAP_BUTTON.coach + "m-1"]);
 });

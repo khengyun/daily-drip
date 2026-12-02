@@ -168,6 +168,18 @@ async function details(target: Target, matchId: string, deps: LookupDeps): Promi
   return recap;
 }
 
+/**
+ * Any match by ID, for the buttons under a recap: the cache, else the first linked person's session
+ * (match details are readable with any session), else HenrikDev. Null when nobody can read it.
+ */
+export async function matchById(matchId: string, people: Person[], deps: LookupDeps): Promise<MatchRecap | null> {
+  const cached = deps.cache?.get(matchId);
+  if (cached) return cached;
+  const reader = people.find((p) => p.linked) ?? people[0];
+  if (!reader) return null;
+  return details({ kind: "person", person: reader }, matchId, deps).catch(() => null);
+}
+
 /** The picked match, with the target's RR when it's a competitive match and known. */
 export async function findMatch(target: Target, pick: MatchPick, deps: LookupDeps): Promise<Result<{ recap: MatchRecap; puuid: string; rr: Record<string, RrState> }>> {
   const puuid = targetPuuid(target);

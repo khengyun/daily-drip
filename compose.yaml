@@ -32,6 +32,7 @@ services:
       RECAP_CHANNEL_ID: ${RECAP_CHANNEL_ID:-}
       RECAP_QUEUES: ${RECAP_QUEUES:-}
       RECAP_VERDICT: ${RECAP_VERDICT:-}
+      VERDICT_LANGUAGE: ${VERDICT_LANGUAGE:-}
       TZ: ${TZ:-UTC}
     volumes:
       - daily-drip-data:/app/data

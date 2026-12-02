@@ -45,8 +45,8 @@ test("linking for the shop doesn't add a member; /recap on does, and off keeps t
   expect(roster[MEMBER]?.enabled).toBe(true);
 });
 
-test("/recap on needs a link (or a finished one); a stranger is pointed to /link or /recap join", () => {
-  expect(turnOn({}, FRIEND, none, null)).toEqual({ ok: false, reason: expect.stringContaining("/recap join") });
+test("recaps on needs a link (or a finished one); a stranger is pointed to /drip", () => {
+  expect(turnOn({}, FRIEND, none, null)).toEqual({ ok: false, reason: expect.stringContaining("/drip") });
   expect(turnOn({}, MEMBER, { kind: "member", puuid: null }, null).ok).toBe(false);
 });
 
@@ -72,13 +72,13 @@ test(`at most ${MAX_FOLLOWED} followed entries; linked ones don't count`, () => 
   expect(join(roster, FRIEND, none, friendAccount)).toEqual({ ok: false, reason: expect.stringContaining("limit") });
 });
 
-test("/recap leave deletes a followed entry; a linked one is told to use off or /unlink", () => {
+test("leaving deletes a followed entry; a linked person is told to turn recaps off or unlink in /drip", () => {
   const roster: Roster = {};
   join(roster, FRIEND, none, friendAccount);
   turnOn(roster, MEMBER, member, null);
   expect(leave(roster, FRIEND).ok).toBe(true);
   expect(roster[FRIEND]).toBeUndefined();
-  expect(leave(roster, MEMBER)).toEqual({ ok: false, reason: expect.stringContaining("/recap off") });
+  expect(leave(roster, MEMBER)).toEqual({ ok: false, reason: expect.stringContaining("turn recaps off in `/drip`") });
   expect(leave(roster, FRIEND).ok).toBe(false);
 });
 

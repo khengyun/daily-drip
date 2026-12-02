@@ -10,7 +10,7 @@
 // notify on edits, so nobody is pinged twice. Roster members put themselves on the roster (Match
 // Recap Spec: Roster & consent). Pure: the caller resolves names through the catalog.
 
-import { type APIEmbed, escapeMarkdown } from "discord.js";
+import { ActionRowBuilder, type APIEmbed, ButtonBuilder, ButtonStyle, escapeMarkdown, type MessageActionRowComponentBuilder } from "discord.js";
 import type { CatalogNames } from "../catalog.ts";
 import type { MatchRecap, RecapPlayer } from "../recap.ts";
 import { teamByAcs, teamResult } from "../recap.ts";
@@ -109,7 +109,18 @@ export function recapMessage(input: RecapInput): DiscordMessage {
   };
   // Ping the tracked players who are mapped to a Discord user, and only them.
   const pinged = [...new Set(trackedPlayers.flatMap((p) => (input.discordIds?.[p.puuid] ? [input.discordIds[p.puuid] as string] : [])))];
-  return { content: pinged.map((id) => `<@${id}>`).join(" "), embeds: [embed], allowedMentions: { users: pinged } };
+  return { content: pinged.map((id) => `<@${id}>`).join(" "), embeds: [embed], allowedMentions: { users: pinged }, components: [recapButtons(recap.matchId)] };
+}
+
+/** The buttons under a recap (src/verdictCommands.ts answers them); the match ID rides in the custom ID. */
+export const RECAP_BUTTON = { praise: "rc:praise:", blame: "rc:blame:", coach: "rc:coach:" } as const;
+
+export function recapButtons(matchId: string): ActionRowBuilder<MessageActionRowComponentBuilder> {
+  return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(RECAP_BUTTON.praise + matchId).setLabel("👑 Praise").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(RECAP_BUTTON.blame + matchId).setLabel("💀 Blame").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(RECAP_BUTTON.coach + matchId).setLabel("🧠 Coach me").setStyle(ButtonStyle.Secondary),
+  );
 }
 
 /** The coach's tips, one per tracked player who has one, highest ACS first; undefined without any. */

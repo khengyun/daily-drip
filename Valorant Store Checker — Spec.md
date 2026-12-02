@@ -11,8 +11,19 @@ After every shop reset, a Discord bot on `home-server` fetches the owner's 4 dai
 - Fetch the daily shop (4 skins) after each reset and send one message.
 - Wishlist: when a wishlisted skin appears, send an extra message that pings the owner.
 - When the cookie dies, notify exactly once with instructions to replace it.
-- `/shop` slash command: shows the current shop on demand, from the cached snapshot.
-- `/wishlist add | remove | list | clear`: manage the wishlist from Discord. `add` picks a gun, then one of its current skins, both with autocomplete.
+- The shop on demand, from the cached snapshot (once `/shop`; now **My shop** in `/drip`).
+- The wishlist, managed from Discord (once `/wishlist`; now **Wishlist** in `/drip` and the menu under every shop).
+
+**Interface (2026-12-02): `/drip` and buttons.** Ten commands with sixteen subcommands became four: `/drip`, `/recap`, `/blame`, `/praise` (`src/panel.ts`). The rest moved to buttons, menus and forms, so the sections below that name the old commands describe behaviour that now sits here:
+
+| Was | Now |
+| --- | --- |
+| `/shop` | **🛒 My shop** in `/drip`: public in the channel, as before |
+| `/wishlist add/remove/list/clear` | **♥ Wishlist** in `/drip`: the list, a menu to remove entries, **Add a skin** (a form: a store skin's exact name, or part of a name for every skin with it), **Clear**; and **♥ Add a skin to my wishlist** under every shop post, which adds to the clicker's own list |
+| `/preview skin: level:` | **▶ Preview a skin** in `/drip` (a form: skin, optional level) and the menu under every shop post; the card and video are now only for the person who asked |
+| `/link`, `/unlink` | **🔗 Link Riot account** in `/drip` (the same steps, sign-in button and paste form); **Unlink** asks to confirm first |
+| `/help` | **❓ How it works** in `/drip`; **Post it for everyone** shares it in the shop channel |
+| `/recap on/off/join/leave/trigger/list/remove` | The recap buttons in `/drip` (Match Recap Spec) |
 
 **After MVP**
 

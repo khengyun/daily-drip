@@ -52,6 +52,8 @@ export interface RecapPollDeps {
   card?: (input: RecapInput) => Promise<Uint8Array | null>;
   /** The coach's tips by PUUID; {} (or a failure) means none. */
   tips?: (input: RecapInput) => Promise<Record<string, string>>;
+  /** Each recap's match, kept for the buttons under it (the shared match cache). */
+  remember?: (recap: MatchRecap) => void;
   /** After a recap with two or more tracked teammates: the verdict, as a reply to it. Failures are logged. */
   verdict?: (recap: MatchRecap, tracked: string[], recapMessageId: string) => Promise<void>;
   now?: () => number;
@@ -168,6 +170,7 @@ export function createRecapPoller(deps: RecapPollDeps): RecapPoller {
     };
     deps.recap.postedMatches = [posted, ...deps.recap.postedMatches].slice(0, MAX_POSTED_MATCHES);
     recaps.set(recap.matchId, recap);
+    deps.remember?.(recap);
     await deps.save();
     log.info("recap posted", { match: recap.matchId.slice(0, 8), queue: recap.queue, tracked: tracked.length, late });
     // The squad's verdict: only when two or more tracked players were on one team, and not for late finds.

@@ -61,44 +61,45 @@ function btn(userId: string, customId: string) {
   return { events, b: { user: { id: userId, username: "f" }, customId, update: async (o: any) => void events.push({ kind: "update", options: o }), reply: async (o: any) => void events.push({ kind: "reply", options: o }) } };
 }
 
-test("/recap on for a linked member adds them; off keeps the entry; replies are private", async () => {
+const follow = (x: ReturnType<typeof setup>, userId: string, riotId: string) => {
+  const c = cmd(userId, "");
+  return x.cmds.startFollow(c.i, riotId).then(() => c);
+};
+
+test("recaps on for a linked member adds them; off keeps the entry", async () => {
   const x = setup();
-  const on = cmd(MEMBER, "on");
-  await x.cmds.command(on.i);
+  expect(await x.cmds.on(MEMBER)).toContain("Recaps are on");
   expect(x.roster[MEMBER]).toMatchObject({ tier: "linked", enabled: true });
-  expect(on.events[0]?.options.flags).toBe(MessageFlags.Ephemeral);
-  await x.cmds.command(cmd(MEMBER, "off").i);
+  expect(await x.cmds.off(MEMBER)).toContain("Recaps are off");
   expect(x.roster[MEMBER]?.enabled).toBe(false);
 });
 
-test("/recap join: explains first with a Confirm button; only Confirm adds them, and it's announced", async () => {
+test("recaps on needs a link; a stranger is pointed to /drip", async () => {
   const x = setup();
-  const join = cmd(FRIEND, "join", { riot_id: "Friend#0003" });
-  await x.cmds.command(join.i);
-  expect(join.events.map((e) => e.kind)).toEqual(["defer", "edit"]);
-  expect(join.events[1]?.options.content).toBe(JOIN_EXPLAINER);
+  expect(await x.cmds.on(FRIEND)).toContain("/drip");
   expect(x.roster[FRIEND]).toBeUndefined();
-  const yes = btn(FRIEND, JOIN_YES);
-  await x.cmds.button(yes.b);
+});
+
+test("following a Riot ID explains first with a Confirm button, privately; only Confirm adds them, and it's announced", async () => {
+  const x = setup();
+  const c = await follow(x, FRIEND, "Friend#0003");
+  expect(c.events.map((e) => e.kind)).toEqual(["defer", "edit"]);
+  expect(c.events[0]?.options.flags).toBe(MessageFlags.Ephemeral);
+  expect(c.events[1]?.options.content).toBe(JOIN_EXPLAINER);
+  expect(x.roster[FRIEND]).toBeUndefined();
+  await x.cmds.button(btn(FRIEND, JOIN_YES).b);
   expect(x.roster[FRIEND]).toMatchObject({ tier: "followed", puuid: "p-friend", riotName: "Friend#0003", region: "ap" });
   expect(x.announced).toEqual([`<@${FRIEND}> joined match recaps as **Friend#0003**.`]);
 });
 
-test("/recap join: Cancel saves nothing; an unknown ID, a linked person, or an expired request don't join", async () => {
+test("following: Cancel saves nothing; an unknown ID, a linked person, or an expired request don't join", async () => {
   const x = setup();
-  await x.cmds.command(cmd(FRIEND, "join", { riot_id: "Friend#0003" }).i);
+  await follow(x, FRIEND, "Friend#0003");
   await x.cmds.button(btn(FRIEND, JOIN_NO).b);
   expect(x.roster[FRIEND]).toBeUndefined();
-
-  const unknown = cmd(FRIEND, "join", { riot_id: "Nobody#0000" });
-  await x.cmds.command(unknown.i);
-  expect(unknown.events[1]?.options.content).toContain("No Riot account");
-
-  const linked = cmd(MEMBER, "join", { riot_id: "Friend#0003" });
-  await x.cmds.command(linked.i);
-  expect(linked.events[0]?.options.content).toContain("/recap on");
-
-  await x.cmds.command(cmd(FRIEND, "join", { riot_id: "Friend#0003" }).i);
+  expect((await follow(x, FRIEND, "Nobody#0000")).events[1]?.options.content).toContain("No Riot account");
+  expect((await follow(x, MEMBER, "Friend#0003")).events[0]?.options.content).toContain("turn recaps on in `/drip`");
+  await follow(x, FRIEND, "Friend#0003");
   x.advance(6 * 60_000);
   const late = btn(FRIEND, JOIN_YES);
   await x.cmds.button(late.b);
@@ -108,47 +109,38 @@ test("/recap join: Cancel saves nothing; an unknown ID, a linked person, or an e
 
 test("someone else pressing Confirm doesn't join anyone", async () => {
   const x = setup();
-  await x.cmds.command(cmd(FRIEND, "join", { riot_id: "Friend#0003" }).i);
+  await follow(x, FRIEND, "Friend#0003");
   await x.cmds.button(btn("999999999999999999", JOIN_YES).b);
   expect(Object.keys(x.roster)).toEqual([]);
 });
 
-test("/recap join is off without a HenrikDev key", async () => {
+test("following is off without a HenrikDev key", async () => {
   const x = setup({ henrik: null });
-  const join = cmd(FRIEND, "join", { riot_id: "Friend#0003" });
-  await x.cmds.command(join.i);
-  expect(join.events[0]?.options.content).toContain("isn't set up");
+  expect((await follow(x, FRIEND, "Friend#0003")).events[0]?.options.content).toContain("isn't set up");
 });
 
-test("/recap remove is owner-only; it deletes a followed entry or switches a linked one off", async () => {
+test("remove is owner-only; it deletes a followed entry or switches a linked one off", async () => {
   const x = setup();
-  await x.cmds.command(cmd(MEMBER, "on").i);
-  await x.cmds.command(cmd(FRIEND, "join", { riot_id: "Friend#0003" }).i);
+  await x.cmds.on(MEMBER);
+  await follow(x, FRIEND, "Friend#0003");
   await x.cmds.button(btn(FRIEND, JOIN_YES).b);
-
-  const notOwner = cmd(MEMBER, "remove", {}, { id: FRIEND, username: "f" });
-  await x.cmds.command(notOwner.i);
-  expect(notOwner.events[0]?.options.content).toContain("Only the bot's owner");
+  expect(await x.cmds.remove(MEMBER, FRIEND)).toContain("Only the bot's owner");
   expect(x.roster[FRIEND]).toBeDefined();
-
-  await x.cmds.command(cmd(OWNER, "remove", {}, { id: FRIEND, username: "f" }).i);
+  await x.cmds.remove(OWNER, FRIEND);
   expect(x.roster[FRIEND]).toBeUndefined();
-  await x.cmds.command(cmd(OWNER, "remove", {}, { id: MEMBER, username: "m" }).i);
+  await x.cmds.remove(OWNER, MEMBER);
   expect(x.roster[MEMBER]?.enabled).toBe(false);
 });
 
-test("/recap list is public and pings nobody; leave and trigger work for a followed member", async () => {
+test("the list, the trigger, and leaving for a followed member", async () => {
   const x = setup();
-  await x.cmds.command(cmd(FRIEND, "join", { riot_id: "Friend#0003" }).i);
+  await follow(x, FRIEND, "Friend#0003");
   await x.cmds.button(btn(FRIEND, JOIN_YES).b);
-  await x.cmds.command(cmd(FRIEND, "trigger", { mode: "poll" }).i);
-  const list = cmd(OWNER, "list");
-  await x.cmds.command(list.i);
-  expect(list.events[0]?.options.flags).toBeUndefined();
-  expect(list.events[0]?.options.allowedMentions).toEqual({ parse: [] });
-  expect(list.events[0]?.options.content).toContain(`<@${FRIEND}> Friend#0003 · followed · polled`);
-  await x.cmds.command(cmd(FRIEND, "leave").i);
+  expect(await x.cmds.trigger(FRIEND, "poll")).toContain("every 20 minutes");
+  expect(x.cmds.list()).toContain(`<@${FRIEND}> Friend#0003 · followed · polled`);
+  expect(await x.cmds.leave(FRIEND)).toContain("deleted your entry");
   expect(x.roster[FRIEND]).toBeUndefined();
+  expect(x.cmds.list()).toBe("Nobody gets match recaps yet.");
 });
 
 // ---------- /recap show ----------

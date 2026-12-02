@@ -1,11 +1,14 @@
 // Entry point: the Discord bot plus the schedulers.
-// Runs once at start, then after every shop reset; answers /shop and /wishlist in between.
-// With TOKEN_KEY set, members can /link their own Riot account (spec: Accounts).
+// Runs once at start, then after every shop reset; answers /drip, /recap, /blame and /praise, and
+// the buttons under its posts, in between. With TOKEN_KEY set, members can link their own Riot
+// account (spec: Accounts).
 // With RECAP=on, match recaps are posted after games (Match Recap Spec).
 
+import { readFile } from "node:fs/promises";
 import { ensureOwner, type LinkedAccount, members, removeMember } from "./accounts.ts";
 import { fetchGameVersion, loadCatalog, storeSkins } from "./catalog.ts";
-import { listenForCommands, type MemberCommands, registerCommands } from "./commands.ts";
+import { type CommandDeps, listenForCommands, type MemberCommands, registerCommands } from "./commands.ts";
+import { dripCommand, listenForPanel } from "./panel.ts";
 import { drain, inFlight } from "./inflight.ts";
 import { loadConfig } from "./config.ts";
 import { createHttp } from "./http.ts";
@@ -22,12 +25,12 @@ import { createCoach } from "./coach.ts";
 import { createGemini, DEFAULT_GEMINI_MODELS } from "./gemini.ts";
 import { loadArt, renderJudgementCard, renderRecapCard, renderVerdictCard } from "./notify/recapCard.ts";
 import type { RecapInput } from "./notify/recapMessage.ts";
-import { createRecapCommands, listenForRecapCommands, recapCommand } from "./recapCommands.ts";
+import { createRecapCommands, listenForRecapCommands, type RecapActions, recapCommand } from "./recapCommands.ts";
 import { createMatchPicker } from "./matchPicker.ts";
 import { createMatchCache, type Person } from "./recapLookup.ts";
 import type { RecapPlayer } from "./recap.ts";
-import { type Captions, cannedCaptions, cannedJudgement, captions, type Judgement, judgementLine, pickVerdict, type Verdict } from "./verdict.ts";
-import { blameCommand, judgementMessage, listenForVerdictCommands, praiseCommand, verdictMessage } from "./verdictCommands.ts";
+import { type AppealCase, appealLine, cannedAppeal, type Captions, cannedCaptions, cannedJudgement, captions, type Judgement, judgementLine, pickVerdict, setVerdictLines, type Verdict } from "./verdict.ts";
+import { blameCommand, judgementMessage, listenForVerdictCommands, postable, praiseCommand, verdictMessage } from "./verdictCommands.ts";
 import { createRecapPoller, type PdApi } from "./recapPoll.ts";
 import { createRecapScheduler, isPlayingValorant } from "./recapScheduler.ts";
 import { authenticate } from "./riot/auth.ts";
@@ -99,7 +102,8 @@ const client = await startDiscord(config.DISCORD_TOKEN, { presences: recapOn })
 log.info("connected to Discord", { as: client.user.tag });
 try {
   await checkDiscordSetup(client, config.DISCORD_GUILD_ID, config.DISCORD_CHANNEL_ID);
-  await registerCommands(client, config.DISCORD_GUILD_ID, memberDeps !== null, recapOn ? [recapCommand, praiseCommand, blameCommand] : []);
+  // Four commands; everything else is buttons, menus and forms (src/panel.ts).
+  await registerCommands(client, config.DISCORD_GUILD_ID, [dripCommand, ...(recapOn ? [recapCommand, blameCommand, praiseCommand] : [])]);
 } catch (err) {
   log.error(`Discord setup: ${err instanceof DiscordSetupError ? err.message : String(err)}`);
   await client.destroy();
@@ -182,7 +186,7 @@ const memberCommands: MemberCommands | undefined = memberDeps
     }
   : undefined;
 
-listenForCommands(client, {
+const commandDeps: CommandDeps = {
   ownerId: config.DISCORD_OWNER_ID,
   cookieFile: config.RIOT_COOKIE_FILE,
   currentSnapshot: () => withLinks(state.snapshot, catalog),
@@ -208,7 +212,16 @@ listenForCommands(client, {
   members: memberCommands,
   riotName: riotNameOf,
   catalog: () => catalog,
-});
+};
+// The link form's button and the pasted address; everything else of the old commands is in the panel.
+listenForCommands(client, commandDeps);
+
+/** Who someone is to the bot: the owner, a linked member (with their PUUID), or nobody. */
+const standing = (userId: string): Standing => {
+  if (userId === config.DISCORD_OWNER_ID) return { kind: "owner", puuid: state.puuid };
+  const account = state.accounts[userId];
+  return account?.role === "member" && account.member ? { kind: "member", puuid: account.puuid } : { kind: "none" };
+};
 
 const healthcheckUrl = config.HEALTHCHECK_URL;
 const scheduler = createScheduler({
@@ -249,7 +262,34 @@ memberScheduler?.start();
 
 // ---------- match recaps (Match Recap Spec) ----------
 
+// Blame, praise and appeal lines: the owner's own (config/verdict-lines.json) and language, if set.
+{
+  const file = await readFile(config.VERDICT_LINES_FILE, "utf8").catch(() => null);
+  let parsed: unknown = null;
+  try {
+    parsed = file ? JSON.parse(file) : null;
+  } catch {
+    log.warn("the verdict lines file isn't valid JSON; using the built-in lines", { path: config.VERDICT_LINES_FILE });
+  }
+  const used = setVerdictLines(parsed, config.VERDICT_LANGUAGE);
+  if (parsed || config.VERDICT_LANGUAGE) log.info("verdict lines", { language: used.language, ownLines: Boolean(parsed) });
+}
+
+let recapActions: RecapActions | null = null;
 const recapScheduler = recapOn ? startRecaps() : null;
+
+// /drip: the panel, and the menus under shop posts.
+const shopPoster = createChannelPoster(client, config.DISCORD_CHANNEL_ID);
+listenForPanel(client, {
+  commands: commandDeps,
+  recap: recapActions,
+  roster: () => state.recap.roster,
+  standing,
+  riotNameOf,
+  canFollow: Boolean(recapOn && config.HENRIK_API_KEY),
+  help: () => commandDeps.help?.() ?? { linking: false, recaps: false, shopChannelId: config.DISCORD_CHANNEL_ID, recapChannelId: config.DISCORD_CHANNEL_ID },
+  announce: async (content, embeds) => void (await shopPoster.post({ content, embeds, allowedMentions: { parse: [] } })),
+});
 
 function startRecaps() {
   const http = shopDeps.http;
@@ -306,14 +346,14 @@ function startRecaps() {
     : undefined;
 
   // Praise and blame (src/verdict.ts): captions (Gemini, else built-in lines), the card, the pings.
-  const buildVerdict = async (v: Verdict): Promise<DiscordMessage> => {
+  const buildVerdict = async (v: Verdict, variant = 0): Promise<DiscordMessage> => {
     const known = people();
     const inMatch = known.filter((p) => v.recap.players.some((x) => x.puuid === p.puuid));
     const discordIds = Object.fromEntries(inMatch.map((p) => [p.puuid, p.discordUserId]));
     const riotNames = Object.fromEntries(inMatch.flatMap((p) => (p.riotName ? [[p.puuid, p.riotName]] : [])));
     const names = catalog?.names ?? null;
     const nameOf = (p: RecapPlayer) => (p.riotName ?? riotNames[p.puuid] ?? names?.agents[p.agentId] ?? "Player").split("#")[0] as string;
-    const lines = await Promise.race([captions(v, names, nameOf, gemini), new Promise<Captions>((resolve) => setTimeout(() => resolve(cannedCaptions(v, nameOf)), 40_000))]);
+    const lines = await Promise.race([captions(v, names, nameOf, gemini, variant), new Promise<Captions>((resolve) => setTimeout(() => resolve(cannedCaptions(v, nameOf, variant)), 40_000))]);
     const png = await Promise.race([
       (async () => renderVerdictCard({ verdict: v, captions: lines, names, riotNames, art: await loadArt(v.recap, names) }))(),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 30_000)),
@@ -335,13 +375,14 @@ function startRecaps() {
     edit: poster.edit,
     card,
     tips,
+    remember: (recap) => lookup.cache.set(recap),
     // After a match with two or more tracked teammates: MVP and bottom frag, as a reply to the recap.
     verdict:
       config.RECAP_VERDICT === "on"
         ? async (recap, tracked, recapMessageId) => {
             const v = pickVerdict(recap, tracked, "both");
             if (v?.pool !== "squad") return;
-            await poster.post({ ...(await buildVerdict(v)), replyTo: recapMessageId });
+            await poster.post({ ...(await postable({ kind: "verdict", v, header: "The squad's verdict" }, { build: buildVerdict, buildJudgement })), replyTo: recapMessageId });
             log.info("verdict posted", { match: recap.matchId.slice(0, 8), squad: v.ranked.length });
           }
         : undefined,
@@ -366,17 +407,10 @@ function startRecaps() {
     return out;
   };
 
-  const standing = (userId: string): Standing => {
-    if (userId === config.DISCORD_OWNER_ID) return { kind: "owner", puuid: state.puuid };
-    const account = state.accounts[userId];
-    return account?.role === "member" && account.member ? { kind: "member", puuid: account.puuid } : { kind: "none" };
-  };
   // Match details are shared by /recap show, /praise, /blame and the match picker: a finished match never changes.
   const lookup = { pd, henrik, cache: createMatchCache() };
   const matchPicker = createMatchPicker({ people, lookup, names: () => catalog?.names ?? null });
-  listenForRecapCommands(
-    client,
-    createRecapCommands({
+  recapActions = createRecapCommands({
       ownerId: config.DISCORD_OWNER_ID,
       roster: () => state.recap.roster,
       save: () => withLock(() => saveState(state)),
@@ -390,8 +424,8 @@ function startRecaps() {
       names: () => catalog?.names ?? null,
       card,
       tips,
-    }),
-  );
+    });
+  listenForRecapCommands(client, recapActions);
 
   // /praise and /blame: the squad is who's in the caller's voice channel, else everyone the bot knows.
   const voiceMates = (userId: string): string[] | null => {
@@ -400,14 +434,14 @@ function startRecaps() {
     if (!g || !channelId) return null;
     return [...g.voiceStates.cache.values()].filter((s) => s.channelId === channelId).map((s) => s.id);
   };
-  const buildJudgement = async (j: Judgement): Promise<DiscordMessage> => {
+  const buildJudgement = async (j: Judgement, variant = 0): Promise<DiscordMessage> => {
     const known = people();
     const inMatch = known.filter((p) => j.recap.players.some((x) => x.puuid === p.puuid));
     const discordIds = Object.fromEntries(inMatch.map((p) => [p.puuid, p.discordUserId]));
     const riotNames = Object.fromEntries(inMatch.flatMap((p) => (p.riotName ? [[p.puuid, p.riotName]] : [])));
     const names = catalog?.names ?? null;
     const nameOf = (p: RecapPlayer) => (p.riotName ?? riotNames[p.puuid] ?? names?.agents[p.agentId] ?? "Player").split("#")[0] as string;
-    const line = await Promise.race([judgementLine(j, names, nameOf, gemini), new Promise<string>((resolve) => setTimeout(() => resolve(cannedJudgement(j, nameOf)), 40_000))]);
+    const line = await Promise.race([judgementLine(j, names, nameOf, gemini, variant), new Promise<string>((resolve) => setTimeout(() => resolve(cannedJudgement(j, nameOf, variant)), 40_000))]);
     const png = await Promise.race([
       (async () => renderJudgementCard({ judgement: j, line, names, riotNames, art: await loadArt(j.recap, names) }))(),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 30_000)),
@@ -417,7 +451,13 @@ function startRecaps() {
     });
     return judgementMessage(j, line, png, discordIds, nameOf);
   };
-  listenForVerdictCommands(client, { people, lookup, voiceMates, build: buildVerdict, buildJudgement, matchPicker });
+  const appeal = async (c: AppealCase, variant = 0): Promise<string> => {
+    const names = catalog?.names ?? null;
+    const riotNames = Object.fromEntries(people().flatMap((p) => (p.riotName ? [[p.puuid, p.riotName]] : [])));
+    const nameOf = (p: RecapPlayer) => (p.riotName ?? riotNames[p.puuid] ?? names?.agents[p.agentId] ?? "Player").split("#")[0] as string;
+    return Promise.race([appealLine(c, names, nameOf, gemini, variant), new Promise<string>((resolve) => setTimeout(() => resolve(cannedAppeal(c, nameOf, variant)), 40_000))]);
+  };
+  listenForVerdictCommands(client, { people, lookup, voiceMates, build: buildVerdict, buildJudgement, appeal, matchPicker, names: () => catalog?.names ?? null, tips });
 
   // Presence decides when to poll. Seed it from who is playing right now, then follow the updates.
   const guild = client.guilds.cache.get(config.DISCORD_GUILD_ID);

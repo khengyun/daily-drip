@@ -27,7 +27,7 @@ export const PASTE_HELP = "Copy the whole address your browser shows after you s
 /** Before showing a sign-in link: is this Discord user allowed to link (or link again)? */
 export function canStartLink(registry: AccountRegistry, discordUserId: string): Result<void> {
   const existing = registry[discordUserId];
-  if (existing?.role === "owner") return { ok: false, reason: "You're the bot's owner; your account is set up on the server, not with `/link`." };
+  if (existing?.role === "owner") return { ok: false, reason: "You're the bot's owner; your account is set up on the server, not by linking." };
   if (!existing && members(registry).length >= MAX_MEMBERS) {
     return { ok: false, reason: `The bot already has ${MAX_MEMBERS} linked members, its limit.` };
   }
@@ -56,7 +56,7 @@ export async function completeLink(
     tokens = await exchangeCode(deps.http, code);
   } catch (err) {
     if (err instanceof LoginDeadError) {
-      return { ok: false, reason: "That sign-in code was already used or has expired. Run `/link` again and paste the new address right away." };
+      return { ok: false, reason: "That sign-in code was already used or has expired. Press **Link Riot account** in `/drip` again and paste the new address right away." };
     }
     throw err;
   }
@@ -145,5 +145,5 @@ export async function fetchMemberShop(account: LinkedAccount, deps: MemberDeps, 
 
 /** The message a member gets once when their sign-in stops working. */
 export function linkDeadText(): string {
-  return "Your Riot sign-in for the shop bot stopped working (it expired, or you changed your password or signed out everywhere). Run `/link` again to keep getting your daily shop.";
+  return "Your Riot sign-in for the shop bot stopped working (it expired, or you changed your password or signed out everywhere). Link again with `/drip` → **Link Riot account** to keep getting your daily shop.";
 }

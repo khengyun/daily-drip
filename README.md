@@ -8,17 +8,17 @@ A Discord bot that posts your daily Valorant shop to a private channel after eve
 
 It is read-only, and it needs neither the game nor the Riot Client running.
 
-## Commands
+## Using it
 
-| Command | What it does |
+Four commands; everything else is a button or a menu.
+
+| | What it does |
 | --- | --- |
-| `/shop` | Today's shop, on demand. Answered from the last fetch until the shop resets |
-| `/wishlist add` | Pick a gun, then one of its current skins (both autocomplete), or "Any weapon" with part of a name: "Reaver" matches every Reaver skin |
-| `/wishlist remove`, `list`, `clear` | Manage the wishlist; `list` marks entries that are in today's shop |
-| `/preview` | Any store skin's card and Riot's preview video, playing inline. Pick the skin (autocomplete) and optionally an upgrade level; without one you get the fully upgraded video. Open to everyone in the server |
-| `/link`, `/unlink` | Other members link or unlink their own Riot account (only when linking is on, see below) |
+| `/drip` | Your private panel: your account, shop and wishlist, with buttons for **My shop**, **Wishlist** (add with a form, remove from a menu), **Preview a skin** (any store skin's card and Riot's video, at any upgrade level, only for you), **Link Riot account** / **Unlink**, recaps on or off, and **How it works** |
+| `/recap player: match:` | A recap card of anyone's recent match: pick the player, then the match from their list |
+| `/blame player:`, `/praise player:` | Judge someone on your latest match together (top frag, mid or bottom frag), with a line to match; with no player, your squad's bottom frag or MVP. The lines come in any language (`VERDICT_LANGUAGE`), and your own built-in ones can go in `config/verdict-lines.json` |
 
-`/shop` and `/wishlist` answer the owner, and linked members about their own account.
+Under every **shop post**: preview any of its skins, or add one to your own wishlist. Under every **recap**: 👑 Praise, 💀 Blame, 🧠 Coach me. Under every **verdict**: 🎲 Another line, ⚖️ Appeal.
 
 ## How it works
 
@@ -56,9 +56,9 @@ To replace the cookie later, overwrite `config/riot-cookie`; the bot notices wit
 
 ## Let friends link their own account
 
-Optional. Set `TOKEN_KEY` (`openssl rand -base64 32`) in `.env` and restart: `/link` and `/unlink` appear in your server.
+Optional. Set `TOKEN_KEY` (`openssl rand -base64 32`) in `.env` and restart: **Link Riot account** appears in everyone's `/drip`.
 
-A friend runs `/link`, presses **Sign in with Riot**, and signs in on Riot's own page. Their browser then lands on a `http://localhost/redirect?code=…` page that doesn't load; they copy that address and paste it into the form. The bot trades the one-time code for a sign-in token and keeps it encrypted with `TOKEN_KEY`. From then on, their shop is posted in your shop channel after each reset and pings them, like yours; their wishlist stays private, and hits come to them by DM. `/unlink` deletes it.
+A friend opens `/drip`, presses **Link Riot account**, then **Sign in with Riot**, and signs in on Riot's own page. Their browser then lands on a `http://localhost/redirect?code=…` page that doesn't load; they copy that address and paste it into the form. The bot trades the one-time code for a sign-in token and keeps it encrypted with `TOKEN_KEY`. From then on, their shop is posted in your shop channel after each reset and pings them, like yours; their wishlist stays private, and hits come to them by DM. **Unlink** in `/drip` deletes it.
 
 Nobody types a password or a cookie into Discord. Still, the server ends up holding a sign-in to each friend's account, so only offer this to people who trust you with that, and keep it to a few. At most 10 members can link. Losing `TOKEN_KEY` means everyone links again.
 

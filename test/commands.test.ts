@@ -1,19 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { MessageFlags } from "discord.js";
 import type { StoreSkin } from "../src/catalog.ts";
-import {
-  ANY_WEAPON,
-  type CommandDeps,
-  type CommandInteraction,
-  handleShopCommand,
-  handleWishlistAutocomplete,
-  handleWishlistCommand,
-  listText,
-  resolveSkin,
-  type WishlistAutocomplete,
-  wishlistChoices,
-  type WishlistInteraction,
-} from "../src/commands.ts";
+import { type CommandDeps, type CommandInteraction, handleShopCommand, listText } from "../src/commands.ts";
 import { CookieDeadError, UnexpectedResponseError } from "../src/riot/auth.ts";
 import type { ShopSnapshot } from "../src/shop.ts";
 
@@ -40,11 +28,10 @@ const SKINS: StoreSkin[] = [
 
 type Events = Array<{ kind: string; options?: any }>;
 
-function fakeInteraction(userId = OWNER, sub = "", strings: Record<string, string> = {}) {
+function fakeInteraction(userId = OWNER) {
   const events: Events = [];
-  const interaction: WishlistInteraction = {
+  const interaction: CommandInteraction = {
     user: { id: userId },
-    options: { getSubcommand: () => sub, getString: (name) => strings[name] ?? null },
     reply: async (options) => events.push({ kind: "reply", options }),
     deferReply: async (options) => events.push({ kind: "defer", options }),
     editReply: async (options) => events.push({ kind: "edit", options }),
@@ -128,139 +115,10 @@ describe("/shop", () => {
 
 // ---------- /wishlist ----------
 
-describe("resolveSkin", () => {
-  test("Any weapon keeps the text as typed, so a partial name matches every gun", () => {
-    expect(resolveSkin(ANY_WEAPON, " Reaver ", SKINS)).toEqual({ ok: true, entry: "Reaver" });
-  });
-
-  test("a gun plus a full name gives that skin, with the catalog's spelling", () => {
-    expect(resolveSkin("Vandal", "prime vandal", SKINS)).toEqual({ ok: true, entry: "Prime Vandal" });
-  });
-
-  test("a gun plus a part that only one of its skins has gives that skin", () => {
-    expect(resolveSkin("Vandal", "reaver", SKINS)).toEqual({ ok: true, entry: "Reaver Vandal" });
-    expect(resolveSkin("Melee", "reaver", SKINS)).toEqual({ ok: true, entry: "Reaver Karambit" });
-  });
-
-  test("a gun plus an ambiguous or unknown part is refused with a hint", () => {
-    const ambiguous = resolveSkin("Vandal", "a", SKINS);
-    expect(ambiguous.ok).toBe(false);
-    expect(!ambiguous.ok && ambiguous.reason).toContain('choose "Any weapon"');
-    const unknown = resolveSkin("Vandal", "Kuronami", SKINS);
-    expect(!unknown.ok && unknown.reason).toContain("No Vandal skin matches");
-  });
-
-  test("without a catalog the text is taken as it is", () => {
-    expect(resolveSkin("Vandal", "Kuronami", [])).toEqual({ ok: true, entry: "Kuronami" });
-  });
+test("an empty wishlist says how to add one", () => {
+  expect(listText([], [])).toBe("Your wishlist is empty. Add a skin with the button below, or from the menu under any shop.");
 });
 
-describe("/wishlist", () => {
-  test("strangers are refused and nothing changes", async () => {
-    const { interaction, events } = fakeInteraction(STRANGER, "clear");
-    const d = deps();
-    d.wishlist = ["Reaver"];
-    await handleWishlistCommand(interaction, d);
-    expect(events[0]?.options.flags).toBe(MessageFlags.Ephemeral);
-    expect(d.saved).toHaveLength(0);
-  });
-
-  test("add saves the entry and replies privately with the list", async () => {
-    const { interaction, events } = fakeInteraction(OWNER, "add", { weapon: "Vandal", skin: "Reaver Vandal" });
-    const d = deps();
-    await handleWishlistCommand(interaction, d);
-    expect(d.saved).toEqual([["Reaver Vandal"]]);
-    expect(events[0]).toEqual({ kind: "defer", options: { flags: MessageFlags.Ephemeral } });
-    expect(events[1]?.options.content).toStartWith("Added **Reaver Vandal**.");
-  });
-
-  test("add refuses a duplicate without saving", async () => {
-    const { interaction, events } = fakeInteraction(OWNER, "add", { weapon: ANY_WEAPON, skin: "reaver" });
-    const d = deps();
-    d.wishlist = ["Reaver"];
-    await handleWishlistCommand(interaction, d);
-    expect(d.saved).toHaveLength(0);
-    expect(events[1]?.options.content).toBe("**Reaver** is already on your wishlist.");
-  });
-
-  test("remove takes an entry off", async () => {
-    const { interaction, events } = fakeInteraction(OWNER, "remove", { entry: "prime vandal" });
-    const d = deps();
-    d.wishlist = ["Reaver", "Prime Vandal"];
-    await handleWishlistCommand(interaction, d);
-    expect(d.saved).toEqual([["Reaver"]]);
-    expect(events[1]?.options.content).toStartWith("Removed **Prime Vandal**.");
-  });
-
-  test("list marks entries that are in today's shop", async () => {
-    const { interaction, events } = fakeInteraction(OWNER, "list");
-    const d = deps({ currentSnapshot: () => snapshot("2026-11-24T00:00:00.000Z", ["Imperium Vandal", "Reaver Sheriff"]) });
-    d.wishlist = ["Reaver", "Prime Vandal"];
-    await handleWishlistCommand(interaction, d);
-    expect(events[1]?.options.content).toBe("**Your wishlist** (2/25)\n- Reaver: **in today's shop** (Reaver Sheriff)\n- Prime Vandal");
-  });
-
-  test("clear empties the list", async () => {
-    const { interaction, events } = fakeInteraction(OWNER, "clear");
-    const d = deps();
-    d.wishlist = ["Reaver", "Prime Vandal"];
-    await handleWishlistCommand(interaction, d);
-    expect(d.saved).toEqual([[]]);
-    expect(events[1]?.options.content).toBe("Cleared your wishlist (2 entries).");
-  });
-
-  test("an empty list says how to add one", () => {
-    expect(listText([], [])).toBe("Your wishlist is empty. Add a skin with `/wishlist add`.");
-  });
-});
-
-describe("/wishlist autocomplete", () => {
-  test("weapon: 'Any weapon' first, then the guns from the catalog", () => {
-    const choices = wishlistChoices("weapon", "", null, deps());
-    expect(choices.map((c) => c.value)).toEqual([ANY_WEAPON, "Classic", "Melee", "Sheriff", "Vandal"]);
-    expect(wishlistChoices("weapon", "va", null, deps()).map((c) => c.value)).toEqual([ANY_WEAPON, "Vandal"]);
-  });
-
-  test("skin with a gun chosen: only that gun's skins", () => {
-    expect(wishlistChoices("skin", "", "Vandal", deps()).map((c) => c.value)).toEqual(["Imperium Vandal", "Prime Vandal", "Reaver Vandal"]);
-    expect(wishlistChoices("skin", "rea", "Vandal", deps()).map((c) => c.value)).toEqual(["Reaver Vandal"]);
-  });
-
-  test("skin with Any weapon: the typed text first, then full names from every gun", () => {
-    const choices = wishlistChoices("skin", "reaver", ANY_WEAPON, deps());
-    expect(choices[0]).toEqual({ name: "reaver (every skin with this in its name)", value: "reaver" });
-    expect(choices.slice(1).map((c) => c.value)).toEqual(["Reaver Karambit", "Reaver Sheriff", "Reaver Vandal"]);
-  });
-
-  test("entry: the current wishlist", () => {
-    const d = deps();
-    d.wishlist = ["Reaver", "Prime Vandal"];
-    expect(wishlistChoices("entry", "pri", null, d).map((c) => c.value)).toEqual(["Prime Vandal"]);
-  });
-
-  test("strangers get no suggestions", async () => {
-    const responses: unknown[] = [];
-    const interaction: WishlistAutocomplete = {
-      user: { id: STRANGER },
-      options: { getFocused: () => ({ name: "skin", value: "rea" }), getString: () => null },
-      respond: async (choices) => responses.push(choices),
-    };
-    await handleWishlistAutocomplete(interaction, deps());
-    expect(responses).toEqual([[]]);
-  });
-
-  test("choices are cut to Discord's 100-character limit", async () => {
-    const responses: Array<Array<{ name: string; value: string }>> = [];
-    const long = "x".repeat(150);
-    const interaction: WishlistAutocomplete = {
-      user: { id: OWNER },
-      options: { getFocused: () => ({ name: "entry", value: "" }), getString: () => null },
-      respond: async (choices) => responses.push(choices),
-    };
-    const d = deps();
-    d.wishlist = [long];
-    await handleWishlistAutocomplete(interaction, d);
-    expect(responses[0]?.[0]?.name.length).toBe(100);
-    expect(responses[0]?.[0]?.value.length).toBe(100);
-  });
+test("the list marks entries that are in today's shop", () => {
+  expect(listText(["Reaver", "Prime Vandal"], snapshot("2026-11-24T00:00:00.000Z", ["Reaver Vandal"]).offers)).toBe("**Your wishlist** (2/25)\n- Reaver: **in today's shop** (Reaver Vandal)\n- Prime Vandal");
 });

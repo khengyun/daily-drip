@@ -1,8 +1,11 @@
 // Discord: the bot client, the message layouts and the Notifier (spec: Messages, Bot).
 
 import {
+  ActionRowBuilder,
   type APIEmbed,
   Client,
+  type MessageActionRowComponentBuilder,
+  StringSelectMenuBuilder,
   EmbedBuilder,
   Events,
   escapeMarkdown,
@@ -23,6 +26,21 @@ export interface DiscordMessage {
   files?: { attachment: Buffer; name: string }[];
   /** Post as a reply to this message (channel posts only). */
   replyTo?: string;
+  /** Buttons and menus under the message. */
+  components?: ActionRowBuilder<MessageActionRowComponentBuilder>[];
+}
+
+/** The menus under a shop: preview any of its skins, or add one to your own wishlist (src/panel.ts answers them). */
+export const SHOP_PREVIEW_MENU = "shop:preview";
+export const SHOP_WISH_MENU = "shop:wish";
+
+export function shopComponents(snapshot: ShopSnapshot): ActionRowBuilder<MessageActionRowComponentBuilder>[] {
+  const offers = snapshot.offers.filter((o) => o.name).slice(0, 25);
+  if (offers.length === 0) return [];
+  const options = offers.map((o) => ({ label: o.name.slice(0, 100), value: o.name.slice(0, 100), ...(o.vp !== null ? { description: vp(o.vp) } : {}) }));
+  const menu = (id: string, placeholder: string) =>
+    new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(new StringSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder).addOptions(options));
+  return [menu(SHOP_PREVIEW_MENU, "▶ Preview a skin (only you see it)"), menu(SHOP_WISH_MENU, "♥ Add a skin to my wishlist")];
 }
 
 const vp = (amount: number) => `${new Intl.NumberFormat("en-US").format(amount)} VP`;
@@ -44,7 +62,8 @@ export function shopMessage(snapshot: ShopSnapshot, holder?: ShopHolder): Discor
   const embeds = snapshot.offers.map((offer) => offerEmbed(offer));
   // <t:…:R> renders as "in 20 hours" in each viewer's own time zone, and keeps counting.
   const countdown = `resets <t:${resetsAt}:R>`;
-  if (!holder) return { content: `**Daily shop** · ${countdown}`, embeds, allowedMentions: { parse: [] } };
+  const components = shopComponents(snapshot);
+  if (!holder) return { content: `**Daily shop** · ${countdown}`, embeds, allowedMentions: { parse: [] }, components };
   // Escaped, so a Riot ID can't change the message's formatting.
   const riotId = holder.riotName ? ` (${escapeMarkdown(holder.riotName)})` : "";
   return {
@@ -52,6 +71,7 @@ export function shopMessage(snapshot: ShopSnapshot, holder?: ShopHolder): Discor
     embeds,
     // Without the ping, the mention still shows the name; it just doesn't notify.
     allowedMentions: holder.ping ? { users: [holder.userId] } : { parse: [] },
+    components,
   };
 }
 

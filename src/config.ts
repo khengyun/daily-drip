@@ -22,6 +22,10 @@ const schema = z.object({
     .default("competitive,unrated,swiftplay"),
   // After a recap with two or more tracked teammates, reply with the squad's MVP and bottom frag.
   RECAP_VERDICT: z.enum(["on", "off"]).default("on"),
+  // The language blame, praise and appeal lines are written in (Gemini); empty means the lines file's, else English.
+  VERDICT_LANGUAGE: z.string().max(40).optional(),
+  // Your own built-in lines and Gemini's slang hint (src/verdict.ts VerdictLines); optional.
+  VERDICT_LINES_FILE: z.string().default("config/verdict-lines.json"),
   // HenrikDev key for recaps of followed friends (Match Recap Spec). Without it, only the linked tier.
   HENRIK_API_KEY: z.string().min(10, "looks too short for a HenrikDev key").optional(),
   // The coach (src/coach.ts): tips under each recap, written by Gemini. Off without a key.

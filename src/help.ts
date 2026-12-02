@@ -1,12 +1,7 @@
-// /help: one embed on how to use the bot, listing only what this bot has switched on. Private by
-// default; `share: true` posts it in the channel, e.g. to tell friends what the bot does.
+// How it works: one embed on how to use the bot, listing only what this bot has switched on. Shown
+// from /drip's "How it works" button, privately; "Post it for everyone" shares it in the channel.
 
-import { type APIEmbed, SlashCommandBuilder } from "discord.js";
-
-export const helpCommand = new SlashCommandBuilder()
-  .setName("help")
-  .setDescription("How to use daily-drip")
-  .addBooleanOption((o) => o.setName("share").setDescription("Post it in the channel for everyone (default: only you see it)"));
+import type { APIEmbed } from "discord.js";
 
 export interface HelpInfo {
   /** Members can /link their own Riot account. */
@@ -27,33 +22,21 @@ export function nextReset(now: number): string {
 }
 
 export function helpEmbed(info: HelpInfo, opts: { isOwner: boolean; shared: boolean; now: number }): APIEmbed {
-  const fields: APIEmbed["fields"] = [];
-
-  if (info.linking) {
-    fields.push({
-      name: "Get started",
-      value: [
-        "`/link` · connect your Riot account through Riot's own sign-in page. Your shop is then posted every day and pings you.",
-        "`/unlink` · disconnect; the bot deletes what it holds about your account.",
-      ].join("\n"),
-    });
-  }
+  const fields: NonNullable<APIEmbed["fields"]> = [];
 
   fields.push({
-    name: "Shop",
+    name: "`/drip` · your panel",
     value: [
-      `Every linked shop is posted in <#${info.shopChannelId}> right after the daily reset (${nextReset(opts.now)} your time), with its owner pinged.`,
-      "`/shop` · your shop right now.",
-      "`/preview skin: level:` · any store skin's video; leave `level` empty for fully upgraded.",
+      "Everything about you, in one private panel with buttons:",
+      `${info.linking ? "🔗 **Link Riot account** (through Riot's own sign-in page) · " : ""}🛒 **My shop** · ♥ **Wishlist** · ▶ **Preview a skin**${info.recaps ? " · **Recaps** on or off" : ""}.`,
     ].join("\n"),
   });
 
   fields.push({
-    name: "Wishlist · private",
+    name: "Daily shop",
     value: [
-      "`/wishlist add weapon: skin:` · get a DM when it's in your shop. Pick **Any weapon** and type part of a name to match a whole line (\"Reaver\").",
-      "`/wishlist list` · your entries, and which are in today's shop.",
-      "`/wishlist remove entry:` · `/wishlist clear`",
+      `Every linked shop is posted in <#${info.shopChannelId}> right after the reset (${nextReset(opts.now)} your time), pinging its owner.`,
+      "Under each shop: **▶ Preview a skin** (only you see it) and **♥ Add to my wishlist**. Wishlist hits come to you by DM.",
     ].join("\n"),
   });
 
@@ -61,27 +44,30 @@ export function helpEmbed(info: HelpInfo, opts: { isOwner: boolean; shared: bool
     fields.push({
       name: "Match recaps",
       value: [
-        `A recap card in <#${info.recapChannelId}> after each of your matches, pinging everyone on the list who played.`,
-        "`/recap on` · `/recap off` · recaps for your linked account.",
-        "`/recap join riot_id:` · not linked? Follow your Riot ID instead. `/recap leave` to stop.",
-        "`/recap show player: match:` · a recap of any recent match, anyone's: pick someone, type a Riot ID (Name#TAG) or a Discord name, then pick the match from their recent ones (or type 1 = latest, up to 10). Pings nobody.",
-        "`/recap trigger mode:` · `presence` while Discord shows you playing; `poll` every 20 min if you hide your activity.",
-        "`/recap list` · who gets recaps.",
+        `With recaps on, a recap card goes in <#${info.recapChannelId}> after each of your matches, with a coach's tip.`,
+        "Under each recap: **👑 Praise** · **💀 Blame** someone from that match · **🧠 Coach me**.",
+        "`/recap player: match:` · a recap of anyone's recent match: pick the player, then the match from their list.",
+      ].join("\n"),
+    });
+    fields.push({
+      name: "Blame and praise",
+      value: [
         "`/blame player:` · `/praise player:` · judge someone on your latest match together: top frag, mid or bottom frag, with a line to match.",
-        "`/blame` · `/praise` with no player · roast your squad's bottom frag or crown its MVP (the people in your voice channel, or everyone on the bot). After a match with two or more of you, the bot does both by itself.",
+        "With no player: your squad's bottom frag or MVP (the people in your voice channel). After a match with two or more of you, the bot does both by itself.",
+        "Under each verdict: **🎲 Another line** · **⚖️ Appeal**.",
       ].join("\n"),
     });
   }
 
   if (opts.isOwner && !opts.shared && info.recaps) {
-    fields.push({ name: "Owner only", value: "`/recap remove user:` · remove someone's recaps." });
+    fields.push({ name: "Owner", value: "Remove someone's recaps from the menu at the bottom of your `/drip`." });
   }
 
   return {
-    title: "daily-drip · how to use it",
+    title: "daily-drip · how it works",
     color: ACCENT,
-    description: "Your daily Valorant shop, wishlist pings, and match recaps.",
+    description: "Your daily Valorant shop, wishlist pings, and match recaps. Start with `/drip`.",
     fields,
-    footer: { text: opts.shared ? "/help for this any time" : "Only you can see this · /help share:True posts it for everyone" },
+    footer: { text: opts.shared ? "/drip to start" : "Only you can see this" },
   };
 }

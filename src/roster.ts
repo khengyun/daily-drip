@@ -53,7 +53,7 @@ export function turnOn(roster: Roster, userId: string, standing: Standing, riotN
     existing.enabled = true;
     return { ok: true, value: existing };
   }
-  if (standing.kind === "none") return { ok: false, reason: "Link your Riot account with `/link` first, or follow your Riot ID with `/recap join`." };
+  if (standing.kind === "none") return { ok: false, reason: "Link your Riot account in `/drip` first, or follow your Riot ID there." };
   if (!standing.puuid) return { ok: false, reason: "Your link isn't finished yet; try again after your first shop." };
   const holder = findByPuuid(roster, standing.puuid);
   if (holder && holder.discordUserId !== userId) return { ok: false, reason: "That Riot account is already on the recap roster under someone else." };
@@ -86,8 +86,8 @@ export function join(
   account: { puuid: string; riotName: string; region: string },
   now = new Date(),
 ): Result<RosterEntry> {
-  if (standing.kind !== "none") return { ok: false, reason: "Your Riot account is linked to the bot; use `/recap on` instead." };
-  if (roster[userId]) return { ok: false, reason: "You're already on the recap roster; `/recap on` turns it back on." };
+  if (standing.kind !== "none") return { ok: false, reason: "Your Riot account is linked to the bot; turn recaps on in `/drip` instead." };
+  if (roster[userId]) return { ok: false, reason: "You're already on the recap roster; turn recaps on in `/drip`." };
   if (findByPuuid(roster, account.puuid)) return { ok: false, reason: "That Riot account is already on the recap roster under someone else." };
   if (followed(roster).length >= MAX_FOLLOWED) return { ok: false, reason: `The recap roster already follows ${MAX_FOLLOWED} people, its limit.` };
   const entry: RosterEntry = {
@@ -108,7 +108,7 @@ export function join(
 export function leave(roster: Roster, userId: string): Result<RosterEntry> {
   const entry = roster[userId];
   if (!entry) return { ok: false, reason: "You aren't on the recap roster." };
-  if (entry.tier === "linked") return { ok: false, reason: "You're on the roster through your link; `/recap off` stops your recaps, and `/unlink` removes you." };
+  if (entry.tier === "linked") return { ok: false, reason: "You're on the roster through your link; turn recaps off in `/drip`, or unlink there." };
   delete roster[userId];
   return { ok: true, value: entry };
 }
