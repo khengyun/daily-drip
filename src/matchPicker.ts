@@ -110,8 +110,11 @@ export function createMatchPicker(deps: MatchPickerDeps): MatchPicker {
 
   return {
     async choices(callerId, playerInput, typed) {
-      const started = now();
-      const timeout = <T>(p: Promise<T>) => Promise.race([p, new Promise<"slow">((resolve) => setTimeout(() => resolve("slow"), deps.budgetMs ?? 2200))]);
+      // One deadline for the whole answer (Discord gives 3 s): finding the player, their list and the
+      // details share it. Wall-clock time, not deps.now, which labels use and tests fix.
+      const deadline = performance.now() + (deps.budgetMs ?? 2200);
+      const left = () => Math.max(0, deadline - performance.now());
+      const timeout = <T>(p: Promise<T>) => Promise.race([p, new Promise<"slow">((resolve) => setTimeout(() => resolve("slow"), left()))]);
       const target = await timeout(targetFor(callerId, playerInput));
       if (target === "slow") return [{ name: "Finding that player… type a letter to refresh", value: "1" }];
       if (!target) return [];
@@ -122,9 +125,9 @@ export function createMatchPicker(deps: MatchPickerDeps): MatchPicker {
         return [{ name: "Couldn't load their matches; type a number from 1 (latest) to 10", value: "1" }];
       }
       if (list === "slow") return [{ name: "Loading their recent matches… type a letter to refresh", value: "1" }];
-      // Wait for the details within what's left of Discord's 3 seconds; the rest fill in for the next keystroke.
-      const left = (deps.budgetMs ?? 2200) - (now() - started);
-      if (left > 0) await Promise.race([fill(target, list), new Promise((resolve) => setTimeout(resolve, left))]);
+      // Wait for the details within what's left; the rest fill in for the next keystroke.
+      const remaining = left();
+      if (remaining > 0) await Promise.race([fill(target, list), new Promise((resolve) => setTimeout(resolve, remaining))]);
       else void fill(target, list);
       const puuid = target.kind === "person" ? target.person.puuid : target.account.puuid;
       const names = deps.names();

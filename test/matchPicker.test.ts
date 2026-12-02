@@ -85,3 +85,21 @@ test("a player whose own sign-in died still gets full labels: details are read t
   // The owner's session (p1) read it; the friend's own was tried last, if at all.
   expect(sessionsTried.indexOf("p1")).toBeGreaterThan(-1);
 });
+
+test("one deadline for the whole answer: a slow lookup plus a slow list still answers in time (Discord's 3 s)", async () => {
+  const henrik = {
+    account: async () => (await Bun.sleep(150), { puuid: "p9", name: "Pal", tag: "5665", region: "ap" }),
+    newestMatch: async () => null,
+    matches: async () => (await Bun.sleep(150), []),
+    rrHistory: async () => [],
+    match: async () => null,
+  };
+  const p = createMatchPicker({ people: () => [me], lookup: { pd: null, henrik, cache: createMatchCache() }, names: () => names, now: () => NOW, budgetMs: 200 });
+  const t = performance.now();
+  const choices = await p.choices("1", "riot:Pal#5665", "");
+  expect(performance.now() - t).toBeLessThan(280);
+  expect(choices[0]!.name).toContain("Loading");
+  // The next keystroke finds the list ready.
+  await Bun.sleep(150);
+  expect(await p.choices("1", "riot:Pal#5665", "")).toEqual([]);
+});
