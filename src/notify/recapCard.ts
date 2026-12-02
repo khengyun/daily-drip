@@ -224,12 +224,22 @@ export interface Fit {
  */
 export const MAP_FIT: Fit = { width: WIDTH / 2, height: 150 };
 
-/** The image cut to `fit` (cover, centred), as a PNG data URI, drawn by resvg like the card itself. */
-async function cutTo(data: string, fit: Fit): Promise<string> {
-  await wasm();
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${fit.width}" height="${fit.height}"><image href="${data}" x="0" y="0" width="${fit.width}" height="${fit.height}" preserveAspectRatio="xMidYMid slice"/></svg>`;
-  const png = new Resvg(svg).render().asPng();
-  return `data:image/png;base64,${Buffer.from(png).toString("base64")}`;
+let cutting: Promise<unknown> = Promise.resolve();
+
+/**
+ * The image cut to `fit` (cover, centred), as a PNG data URI, drawn by resvg like the card itself.
+ * One at a time: decoding a full splash grows resvg's WebAssembly memory, which never shrinks (four
+ * at once took the container from 120 MB to 359 MB). Only new maps get here; the rest come from disk.
+ */
+function cutTo(data: string, fit: Fit): Promise<string> {
+  const run = cutting.then(async () => {
+    await wasm();
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${fit.width}" height="${fit.height}"><image href="${data}" x="0" y="0" width="${fit.width}" height="${fit.height}" preserveAspectRatio="xMidYMid slice"/></svg>`;
+    const png = new Resvg(svg).render().asPng();
+    return `data:image/png;base64,${Buffer.from(png).toString("base64")}`;
+  });
+  cutting = run.catch(() => {});
+  return run;
 }
 
 /** Forget what's in memory (tests: as after a restart). */
