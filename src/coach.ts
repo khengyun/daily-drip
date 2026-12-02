@@ -10,9 +10,13 @@ import { type MatchRecap, type RecapPlayer, teamResult } from "./recap.ts";
 import { queueName } from "./notify/recapMessage.ts";
 
 // gemini-flash-latest answered 503 ("high demand") every time on 2026-12-02; 2.5 Flash took under 1 s.
-export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
-/** Tried when the chosen model is busy (429, 5xx) or doesn't answer in time. */
-export const FALLBACK_GEMINI_MODEL = "gemini-flash-lite-latest";
+/**
+ * Tried in order, newest first (Google's models page, 2026-12-02: Gemini 4 Hydrogen is recommended
+ * for new projects, 3.6 Flash is the newest Flash that answered, 3.5 Flash-Lite is fast and always
+ * answered). gemini-2.5-flash was shut down on 2026-12-01 and now routes to 3.5 Flash-Lite.
+ * GEMINI_MODEL replaces the chain: one model, or several separated by commas.
+ */
+export const DEFAULT_GEMINI_MODELS = ["gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash-lite"] as const;
 const TIP_MAX = 280;
 
 export interface CoachDeps {
@@ -20,7 +24,6 @@ export interface CoachDeps {
   model?: string;
   fetch?: typeof fetch;
   timeoutMs?: number;
-  retryDelayMs?: number;
 }
 
 export type Tips = Record<string, string>;
@@ -71,7 +74,7 @@ export function coachPrompt(recap: MatchRecap, tracked: string[], names: Catalog
 
 export function createCoach(deps: CoachDeps): Coach {
   addSecret(deps.key);
-  const model = deps.model ?? DEFAULT_GEMINI_MODEL;
+  const models = deps.model ? deps.model.split(",").map((m) => m.trim()).filter(Boolean) : [...DEFAULT_GEMINI_MODELS];
   const fetchFn = deps.fetch ?? fetch;
   const cache = new Map<string, Promise<Tips>>();
 
@@ -91,7 +94,7 @@ export function createCoach(deps: CoachDeps): Coach {
           },
         },
       }),
-      signal: AbortSignal.timeout(deps.timeoutMs ?? 20_000),
+      signal: AbortSignal.timeout(deps.timeoutMs ?? 15_000),
     });
   }
 
@@ -101,22 +104,26 @@ export function createCoach(deps: CoachDeps): Coach {
     if (coached.length === 0) return {};
     // A busy answer (429, 5xx), a timeout or a network error moves on: the model once more, then the
     // fallback. Anything else (a bad key, a bad request) stops.
-    const attempts = [model, ...(model === FALLBACK_GEMINI_MODEL ? [model] : [FALLBACK_GEMINI_MODEL])];
+    // Each model in turn until one answers. Busy (5xx), out of quota (429), gone (404), a timeout or
+    // a network error moves on to the next; a bad request or a bad key (400, 401, 403) stops.
     let res: Response | null = null;
-    let failure = "";
-    for (const [i, m] of attempts.entries()) {
-      if (i > 0) await new Promise((r) => setTimeout(r, deps.retryDelayMs ?? 1000));
+    const failures: string[] = [];
+    for (const m of models) {
       try {
         res = await generate(m, prompt, coached);
       } catch (err) {
         res = null;
-        failure = `${m}: ${err instanceof Error ? err.name : "error"}`;
+        failures.push(`${m} ${err instanceof Error ? err.name : "error"}`);
         continue;
       }
-      failure = `${m}: ${res.status}`;
-      if (res.ok || (res.status !== 429 && res.status < 500)) break;
+      if (res.ok) {
+        log.info("coach tips written", { model: m, players: coached.length, ...(failures.length ? { skipped: failures.join(", ") } : {}) });
+        break;
+      }
+      failures.push(`${m} ${res.status}`);
+      if ([400, 401, 403].includes(res.status)) break;
     }
-    if (!res?.ok) throw new Error(`Gemini failed (${failure})`);
+    if (!res?.ok) throw new Error(`Gemini failed (${failures.join(", ")})`);
     const body = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
     const text = body.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
     const answers = JSON.parse(text) as unknown;

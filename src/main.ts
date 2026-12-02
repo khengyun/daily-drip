@@ -18,7 +18,7 @@ import { canStartLink, completeLink, fetchMemberShop, linkDeadText, type MemberD
 import { checkDiscordSetup, createChannelPoster, createPersonNotifier, DisallowedIntentsError, DiscordSetupError, startDiscord } from "./notify/discord.ts";
 import type { Notifier } from "./notify/notifier.ts";
 import { postShop } from "./post.ts";
-import { createCoach, DEFAULT_GEMINI_MODEL } from "./coach.ts";
+import { createCoach, DEFAULT_GEMINI_MODELS } from "./coach.ts";
 import { loadArt, renderRecapCard } from "./notify/recapCard.ts";
 import type { RecapInput } from "./notify/recapMessage.ts";
 import { createRecapCommands, listenForRecapCommands, recapCommand } from "./recapCommands.ts";
@@ -372,7 +372,7 @@ log.info("running; press Ctrl+C to stop", {
   linking: memberDeps ? "on" : "off (no TOKEN_KEY)",
   members: members(state.accounts).length,
   recaps: recapOn ? `on (${active(state.recap.roster).length} on the roster)` : "off",
-  coach: recapOn && config.GEMINI_API_KEY ? `on (${config.GEMINI_MODEL ?? DEFAULT_GEMINI_MODEL})` : "off",
+  coach: recapOn && config.GEMINI_API_KEY ? `on (${config.GEMINI_MODEL ?? DEFAULT_GEMINI_MODELS.join(" > ")})` : "off",
 });
 
 // Docker stops containers with SIGTERM (compose gives 40 s). Stop the timers, let slash commands

@@ -24,7 +24,7 @@ const schema = z.object({
   HENRIK_API_KEY: z.string().min(10, "looks too short for a HenrikDev key").optional(),
   // The coach (src/coach.ts): tips under each recap, written by Gemini. Off without a key.
   GEMINI_API_KEY: z.string().min(20, "looks too short for a Gemini API key").optional(),
-  GEMINI_MODEL: z.string().regex(/^[a-z0-9.-]+$/, "a model name like gemini-flash-latest").optional(),
+  GEMINI_MODEL: z.string().regex(/^[a-z0-9.-]+(,\s*[a-z0-9.-]+)*$/, "a model name, or several separated by commas").optional(),
   // Seals members' refresh tokens (src/secretbox.ts). Without it, /link is off and only the owner is served.
   TOKEN_KEY: z
     .string()

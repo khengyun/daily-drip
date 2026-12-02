@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { CatalogNames } from "../src/catalog.ts";
-import { coachPrompt, createCoach, DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL } from "../src/coach.ts";
+import { coachPrompt, createCoach, DEFAULT_GEMINI_MODELS } from "../src/coach.ts";
 import type { MatchRecap, RecapPlayer } from "../src/recap.ts";
 
 const names: CatalogNames = { maps: { "/Game/Maps/Ascent/Ascent": "Ascent" }, agents: { jett: "Jett" }, ranks: {} };
@@ -42,24 +42,31 @@ test("tips map back by label, only for coached players, are cached per match, an
   expect(schema.items.properties.player.enum).toEqual(["P1"]);
 });
 
-test("a busy answer or a timeout moves on to the fallback model; a hard failure gives no tips", async () => {
-  const models: string[] = [];
-  const busy = (async (url: string) => {
-    models.push(url.split("/models/")[1]!.split(":")[0]!);
-    return models.length < 2 ? new Response("{}", { status: 503 }) : answer([{ player: "P1", tip: "ok" }]);
-  }) as unknown as typeof fetch;
-  expect(await createCoach({ key: "k".repeat(39), fetch: busy, retryDelayMs: 0 }).tips(recap, ["me"], names)).toEqual({ me: "ok" });
-  expect(models).toEqual([DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL]);
-
+test("the chain: busy, out of quota or a timeout moves on to the next model; a bad key stops; all failing gives no tips", async () => {
   const tried: string[] = [];
-  const slow = (async (url: string) => {
-    tried.push(url.split("/models/")[1]!.split(":")[0]!);
-    if (tried.length === 1) throw new DOMException("The operation timed out.", "TimeoutError");
-    return answer([{ player: "P1", tip: "after a timeout" }]);
+  const chain = (async (url: string) => {
+    const m = url.split("/models/")[1]!.split(":")[0]!;
+    tried.push(m);
+    if (m === DEFAULT_GEMINI_MODELS[0]) return new Response("{}", { status: 503 });
+    if (m === DEFAULT_GEMINI_MODELS[1]) throw new DOMException("The operation timed out.", "TimeoutError");
+    return answer([{ player: "P1", tip: "from the last model" }]);
   }) as unknown as typeof fetch;
-  expect(await createCoach({ key: "k".repeat(39), fetch: slow, retryDelayMs: 0 }).tips(recap, ["me"], names)).toEqual({ me: "after a timeout" });
-  expect(tried).toEqual([DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL]);
+  expect(await createCoach({ key: "k".repeat(39), fetch: chain }).tips(recap, ["me"], names)).toEqual({ me: "from the last model" });
+  expect(tried).toEqual([...DEFAULT_GEMINI_MODELS]);
 
-  const down = (async () => new Response("{}", { status: 400 })) as unknown as typeof fetch;
-  expect(await createCoach({ key: "k".repeat(39), fetch: down, retryDelayMs: 0 }).tips(recap, ["me"], names)).toEqual({});
+  const quota: string[] = [];
+  const own = (async (url: string) => {
+    quota.push(url.split("/models/")[1]!.split(":")[0]!);
+    return quota.length === 1 ? new Response("{}", { status: 429 }) : answer([{ player: "P1", tip: "b" }]);
+  }) as unknown as typeof fetch;
+  expect(await createCoach({ key: "k".repeat(39), model: "model-a, model-b", fetch: own }).tips(recap, ["me"], names)).toEqual({ me: "b" });
+  expect(quota).toEqual(["model-a", "model-b"]);
+
+  const badKey: string[] = [];
+  const forbidden = (async (url: string) => {
+    badKey.push(url);
+    return new Response("{}", { status: 403 });
+  }) as unknown as typeof fetch;
+  expect(await createCoach({ key: "k".repeat(39), fetch: forbidden }).tips(recap, ["me"], names)).toEqual({});
+  expect(badKey).toHaveLength(1);
 });
