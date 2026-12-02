@@ -24,6 +24,85 @@ export interface RecapPlayer {
   hsPercent: number | null;
   /** Average damage per round, rounded. */
   adr: number | null;
+  // From the round-by-round kills (both sources have them; absent when a source sent none):
+  /** KAST %: rounds with a kill, assist, survival or trade (killer killed within 5 s), rounded. */
+  kast?: number | null;
+  /** Rounds where this player made the round's first kill / was its first death. */
+  firstKills?: number;
+  firstDeaths?: number;
+  /** Rounds with exactly 4 kills, and aces (5 or more: the whole enemy team). */
+  fourKs?: number;
+  aces?: number;
+  plants?: number;
+  defuses?: number;
+}
+
+/** One kill, the same shape from either source. */
+export interface RoundKill {
+  round: number;
+  /** Milliseconds into the round. */
+  time: number;
+  killer: string;
+  victim: string;
+  assistants: string[];
+}
+
+export interface RoundEvents {
+  kills: RoundKill[];
+  /** PUUIDs of who planted and defused, by round. */
+  planters: (string | null)[];
+  defusers: (string | null)[];
+  rounds: number;
+}
+
+/** A trade: the killer is killed by the victim's team within this long. */
+export const TRADE_WINDOW_MS = 5000;
+
+/** KAST, first kills and deaths, 4Ks, aces, plants and defuses, added to each player in place. */
+export function addRoundStats(players: RecapPlayer[], ev: RoundEvents): void {
+  if (ev.rounds === 0 || ev.kills.length === 0) return;
+  const teamOf = new Map(players.map((p) => [p.puuid, p.teamId]));
+  for (const p of players) {
+    p.kast = 0;
+    p.firstKills = p.firstDeaths = p.fourKs = p.aces = p.plants = p.defuses = 0;
+  }
+  const byId = new Map(players.map((p) => [p.puuid, p]));
+  const kast = new Map(players.map((p) => [p.puuid, 0]));
+  for (let r = 0; r < ev.rounds; r++) {
+    const kills = ev.kills.filter((k) => k.round === r).sort((a, b) => a.time - b.time);
+    const first = kills[0];
+    if (first) {
+      const fk = byId.get(first.killer);
+      const fd = byId.get(first.victim);
+      if (fk) fk.firstKills = (fk.firstKills ?? 0) + 1;
+      if (fd) fd.firstDeaths = (fd.firstDeaths ?? 0) + 1;
+    }
+    // Multi-kills count different enemies: a revived player killed twice, or a teammate, doesn't add.
+    const perKiller = new Map<string, Set<string>>();
+    for (const k of kills) {
+      if (teamOf.get(k.victim) === teamOf.get(k.killer)) continue;
+      perKiller.set(k.killer, (perKiller.get(k.killer) ?? new Set()).add(k.victim));
+    }
+    for (const [killer, victims] of perKiller) {
+      const p = byId.get(killer);
+      if (!p) continue;
+      if (victims.size >= 5) p.aces = (p.aces ?? 0) + 1;
+      else if (victims.size === 4) p.fourKs = (p.fourKs ?? 0) + 1;
+    }
+    for (const p of players) {
+      const id = p.puuid;
+      const death = kills.find((k) => k.victim === id);
+      const traded =
+        death !== undefined &&
+        kills.some((k) => k.victim === death.killer && k.time >= death.time && k.time - death.time <= TRADE_WINDOW_MS && teamOf.get(k.killer) === p.teamId);
+      if (kills.some((k) => k.killer === id) || kills.some((k) => k.assistants.includes(id)) || !death || traded) kast.set(id, (kast.get(id) ?? 0) + 1);
+    }
+    const planter = byId.get(ev.planters[r] ?? "");
+    const defuser = byId.get(ev.defusers[r] ?? "");
+    if (planter) planter.plants = (planter.plants ?? 0) + 1;
+    if (defuser) defuser.defuses = (defuser.defuses ?? 0) + 1;
+  }
+  for (const p of players) p.kast = Math.round((100 * (kast.get(p.puuid) ?? 0)) / ev.rounds);
 }
 
 export interface RecapTeam {
@@ -110,6 +189,22 @@ export function recapFromMatchDetails(body: unknown): MatchRecap | null {
     return teamId ? [{ teamId, won: field(t, "won") === true, roundsWon: num(field(t, "roundsWon")) }] : [];
   });
 
+  // Kills are listed under each killer's playerStats, per round.
+  addRoundStats(players, {
+    rounds: roundResults.length,
+    kills: roundResults.flatMap((round, r) =>
+      arr(field(round, "playerStats")).flatMap((ps) =>
+        arr(field(ps, "kills")).flatMap((k): RoundKill[] => {
+          const killer = str(field(k, "killer")) ?? str(field(ps, "subject"));
+          const victim = str(field(k, "victim"));
+          return killer && victim ? [{ round: r, time: num(field(k, "roundTime")), killer, victim, assistants: arr(field(k, "assistants")).flatMap((a) => str(a) ?? []) }] : [];
+        }),
+      ),
+    ),
+    planters: roundResults.map((round) => str(field(round, "bombPlanter"))),
+    defusers: roundResults.map((round) => str(field(round, "bombDefuser"))),
+  });
+
   return {
     matchId,
     mapId: str(info.mapId) ?? "",
@@ -165,6 +260,19 @@ export function recapFromHenrikMatch(match: unknown): MatchRecap | null {
   const teams = arr(field(match, "teams")).flatMap((t): RecapTeam[] => {
     const teamId = str(field(t, "team_id"));
     return teamId ? [{ teamId, won: field(t, "won") === true, roundsWon: num(field(field(t, "rounds"), "won")) }] : [];
+  });
+  const roundList = arr(field(match, "rounds"));
+  addRoundStats(players, {
+    rounds,
+    kills: arr(field(match, "kills")).flatMap((k): RoundKill[] => {
+      const killer = str(field(field(k, "killer"), "puuid"));
+      const victim = str(field(field(k, "victim"), "puuid"));
+      return killer && victim
+        ? [{ round: num(field(k, "round")), time: num(field(k, "time_in_round_in_ms")), killer, victim, assistants: arr(field(k, "assistants")).flatMap((a) => str(field(a, "puuid")) ?? []) }]
+        : [];
+    }),
+    planters: roundList.map((r) => str(field(field(field(r, "plant"), "player"), "puuid"))),
+    defusers: roundList.map((r) => str(field(field(field(r, "defuse"), "player"), "puuid"))),
   });
   const map = obj(meta.map);
   return {

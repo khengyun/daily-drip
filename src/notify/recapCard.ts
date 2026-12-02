@@ -44,14 +44,17 @@ export const T = {
   grain: 0.14,
 } as const;
 
-export const WIDTH = 1100;
+export const WIDTH = 1400;
 /** Modes scored in kills or levels, not rounds. */
 const POINTS_QUEUES = new Set(["hurm", "deathmatch", "ggteam"]);
 // Satori sizes boxes the CSS default way (content-box): padding and borders sit outside a width.
 const PAD = 48;
-const BOARD_GAP = 18;
-const BOARD_PAD = 18;
-const BOARD_WIDTH = (WIDTH - 2 * PAD - BOARD_GAP) / 2 - 2 * BOARD_PAD - 2;
+const TABLE_PAD = 24;
+/** Scoreboard columns, in px; the RR column takes what's left. Every row and the header share them. */
+const COL = { bar: 4, icon: 40, name: 290, kda: 130, acs: 64, adr: 64, hs: 64, kast: 76, fkfd: 96, k4: 48, ace: 60 } as const;
+const COL_GAP = 14;
+const TABLE_INNER = WIDTH - 2 * PAD - 2 * TABLE_PAD - 2;
+const RR_WIDTH = TABLE_INNER - Object.values(COL).reduce((a, b) => a + b, 0) - 11 * COL_GAP;
 const FONT_DIR = process.env.FONT_DIR ?? "fonts";
 
 export interface CardInput {
@@ -282,67 +285,72 @@ export function cardTree(input: CardInput): Node {
     ),
   );
 
-  // ---- tracked players: one glass row each ----
-  const trackedPlayers = recap.players.filter((p) => tracked.includes(p.puuid)).sort((a, b) => (b.acs ?? -1) - (a.acs ?? -1));
-  const stat = (label: string, value: string, width: number) =>
-    el("div", { flexDirection: "column", width, gap: 2 }, overline(label), el("div", { ...mono, fontSize: 28, fontWeight: 500, color: T.ink }, value));
-  const playerRows = trackedPlayers.map((p) => {
-    const rr = input.rr[p.puuid];
-    const rrBox =
-      rr && rr !== "none" && rr !== "pending"
-        ? el("div", { flexDirection: "column", alignItems: "flex-end", gap: 2, marginLeft: "auto", width: 150 },
-            el("div", { ...mono, fontSize: 30, fontWeight: 600, color: rr.earned >= 0 ? T.success : T.danger }, `${rr.earned >= 0 ? "+" : "−"}${Math.abs(rr.earned)} RR`),
-            el("div", { ...sans, fontSize: 18, color: T.inkMuted }, `${rank(rr.tierAfter)} · ${rr.after}`),
-          )
-        : rr === "pending"
-          ? el("div", { ...mono, fontSize: 20, color: T.inkMuted, marginLeft: "auto" }, "RR …")
-          : el("div", { marginLeft: "auto" });
-    const name = riotName(p);
-    return el(
-      "div",
-      { alignItems: "center", gap: 18, padding: "18px 24px", borderRadius: 26, backgroundColor: T.glassFill, border: `1px solid ${T.glassEdge}`, boxShadow: T.glassFloat },
-      agentIcon(art, p, 64, 16),
-      el("div", { flexDirection: "column", width: 220, gap: 2 },
-        el("div", { ...sans, fontSize: 26, fontWeight: 600, color: T.ink }, name ? (name.split("#")[0] as string) : agentName(p)),
-        el("div", { ...sans, fontSize: 18, color: T.inkMuted }, name?.includes("#") ? `#${name.split("#")[1]} · ${agentName(p)}` : agentName(p)),
-      ),
-      stat("K / D / A", kda(p), 150),
-      stat("ACS", p.acs === null ? "—" : String(p.acs), 80),
-      stat("HS", p.hsPercent === null ? "—" : `${p.hsPercent}%`, 70),
-      stat("ADR", p.adr === null ? "—" : String(p.adr), 70),
-      rrBox,
-    );
-  });
-
-  // ---- scoreboards: the tracked team first ----
+  // ---- scoreboards: full width, the tracked team first; every player gets every stat ----
   const teamIds = recap.teams.map((t) => t.teamId);
   const ours = result && result.kind !== "split" ? result.teamId : null;
   const ordered = ours ? [ours, ...teamIds.filter((t) => t !== ours)] : teamIds;
-  const board = (teamId: string, i: number) => {
+  const n = (v: number | null | undefined, suffix = "") => (v === null || v === undefined ? "—" : `${v}${suffix}`);
+  const cell = (width: number, value: string, style: Record<string, unknown> = {}) =>
+    el("div", { ...mono, fontSize: 20, color: T.ink, width, justifyContent: "flex-end", ...style }, value);
+  const head = (width: number, label: string, align = "flex-end") => el("div", { width, justifyContent: align }, overline(label));
+
+  const rrCell = (p: RecapPlayer) => {
+    if (!tracked.includes(p.puuid)) return el("div", { width: RR_WIDTH });
+    const rr = input.rr[p.puuid];
+    if (rr && rr !== "none" && rr !== "pending")
+      return el("div", { width: RR_WIDTH, flexDirection: "column", alignItems: "flex-end" },
+        el("div", { ...mono, fontSize: 20, fontWeight: 600, color: rr.earned >= 0 ? T.success : T.danger }, `${rr.earned >= 0 ? "+" : "−"}${Math.abs(rr.earned)} RR`),
+        el("div", { ...sans, fontSize: 14, color: T.inkMuted }, `${rank(rr.tierAfter)} · ${rr.after}`),
+      );
+    return el("div", { width: RR_WIDTH, justifyContent: "flex-end", ...mono, fontSize: 18, color: T.inkMuted }, rr === "pending" ? "RR …" : "");
+  };
+
+  const row = (p: RecapPlayer) => {
+    const isTracked = tracked.includes(p.puuid);
+    const isTop = p.acs !== null && p.acs === topAcs;
+    const name = riotName(p);
+    const tag = name?.includes("#") ? `#${name.split("#")[1]} · ` : "";
+    return el(
+      "div",
+      { alignItems: "center", gap: COL_GAP, padding: "8px 0", borderRadius: 14, backgroundColor: isTracked ? "#cba6f71a" : "transparent" },
+      el("div", { width: COL.bar, height: 34, borderRadius: 2, backgroundColor: isTracked ? T.accent : "transparent" }),
+      agentIcon(art, p, COL.icon, 10),
+      el("div", { width: COL.name, flexDirection: "column" },
+        el("div", { alignItems: "center", gap: 8 },
+          el("div", { ...sans, fontSize: 21, fontWeight: isTracked ? 600 : 500, color: isTracked ? T.accent : T.ink, overflow: "hidden", whiteSpace: "nowrap", maxWidth: COL.name - 24 }, shortName(p).slice(0, 18)),
+          // The one spark per view: the match's top ACS.
+          isTop ? el("div", { width: 10, height: 10, borderRadius: 9999, backgroundColor: T.spark }) : null,
+        ),
+        el("div", { ...sans, fontSize: 14, color: T.inkMuted, overflow: "hidden", whiteSpace: "nowrap" }, `${tag}${agentName(p)}`.slice(0, 40)),
+      ),
+      cell(COL.kda, kda(p), { color: T.inkMuted }),
+      cell(COL.acs, n(p.acs), { fontWeight: 600 }),
+      cell(COL.adr, n(p.adr)),
+      cell(COL.hs, n(p.hsPercent, "%")),
+      cell(COL.kast, n(p.kast, "%")),
+      cell(COL.fkfd, p.firstKills === undefined ? "—" : `${p.firstKills}·${p.firstDeaths}`),
+      cell(COL.k4, p.fourKs ? String(p.fourKs) : p.fourKs === 0 ? "·" : "—", { color: p.fourKs ? T.ink : T.lineStrong }),
+      // Aces get the warm core: the rarest moment on the card.
+      cell(COL.ace, p.aces ? String(p.aces) : p.aces === 0 ? "·" : "—", p.aces ? { color: T.halo1, fontWeight: 600 } : { color: T.lineStrong }),
+      rrCell(p),
+    );
+  };
+
+  const table = (teamId: string, i: number) => {
     const team = recap.teams.find((t) => t.teamId === teamId);
     const label = ours ? (i === 0 ? "Your team" : "Enemy team") : `Team ${teamId}`;
     return el(
       "div",
-      { flexDirection: "column", width: BOARD_WIDTH, gap: 6, padding: `20px ${BOARD_PAD}px`, borderRadius: 26, backgroundColor: T.glassFillStrong, border: `1px solid ${T.glassEdge}` },
-      el("div", { justifyContent: "space-between", alignItems: "center", marginBottom: 6 },
-        overline(label),
-        el("div", { ...mono, fontSize: 18, fontWeight: 600, color: team?.won ? T.success : T.inkMuted }, team ? `${team.roundsWon} ${POINTS_QUEUES.has(recap.queue) ? "points" : "rounds"}` : ""),
+      { flexDirection: "column", padding: `18px ${TABLE_PAD}px`, borderRadius: 26, backgroundColor: T.glassFillStrong, border: `1px solid ${T.glassEdge}`, boxShadow: i === 0 ? T.glassFloat : "none" },
+      el("div", { alignItems: "center", gap: COL_GAP, marginBottom: 6 },
+        el("div", { width: COL.bar + COL_GAP + COL.icon + COL_GAP + COL.name, alignItems: "baseline", gap: 14 },
+          overline(label, T.ink),
+          el("div", { ...mono, fontSize: 16, fontWeight: 600, color: team?.won ? T.success : T.inkMuted }, team ? `${team.roundsWon} ${POINTS_QUEUES.has(recap.queue) ? "points" : "rounds"}` : ""),
+        ),
+        head(COL.kda, "K/D/A"), head(COL.acs, "ACS"), head(COL.adr, "ADR"), head(COL.hs, "HS"), head(COL.kast, "KAST"),
+        head(COL.fkfd, "FK·FD"), head(COL.k4, "4K"), head(COL.ace, "ACE"), head(RR_WIDTH, tracked.length ? "RR" : ""),
       ),
-      ...teamByAcs(recap, teamId).map((p) => {
-        const isTracked = tracked.includes(p.puuid);
-        const isTop = p.acs !== null && p.acs === topAcs;
-        return el(
-          "div",
-          { alignItems: "center", gap: 10, padding: "6px 8px", borderRadius: 12, backgroundColor: isTracked ? "#cba6f71a" : "transparent" },
-          el("div", { width: 4, height: 28, borderRadius: 2, backgroundColor: isTracked ? T.accent : "transparent" }),
-          agentIcon(art, p, 32, 8),
-          el("div", { ...sans, fontSize: 20, fontWeight: isTracked ? 600 : 400, color: isTracked ? T.accent : T.ink, width: 150, overflow: "hidden", whiteSpace: "nowrap" }, shortName(p).slice(0, 14)),
-          el("div", { ...mono, fontSize: 20, color: T.inkMuted, width: 104 }, kda(p)),
-          el("div", { ...mono, fontSize: 20, fontWeight: 600, color: T.ink, width: 48, justifyContent: "flex-end" }, p.acs === null ? "—" : String(p.acs)),
-          // The one spark per view: the match's top ACS.
-          el("div", { width: 10, height: 10, borderRadius: 9999, marginLeft: 4, backgroundColor: isTop ? T.spark : "transparent" }),
-        );
-      }),
+      ...teamByAcs(recap, teamId).map(row),
     );
   };
 
@@ -350,7 +358,10 @@ export function cardTree(input: CardInput): Node {
     "div",
     { justifyContent: "space-between", marginTop: 4 },
     overline(`daily-drip · match ${recap.matchId.slice(0, 8)}${input.late ? " · late" : ""}`, T.lineStrong),
-    el("div", { alignItems: "center", gap: 8 }, el("div", { width: 10, height: 10, borderRadius: 9999, backgroundColor: T.spark }), overline("top ACS", T.lineStrong)),
+    el("div", { alignItems: "center", gap: 18 },
+      overline("FK·FD first kills · first deaths", T.lineStrong),
+      el("div", { alignItems: "center", gap: 8 }, el("div", { width: 10, height: 10, borderRadius: 9999, backgroundColor: T.spark }), overline("top ACS", T.lineStrong)),
+    ),
   );
 
   return el(
@@ -372,13 +383,12 @@ export function cardTree(input: CardInput): Node {
       position: "relative",
     },
     header,
-    ...playerRows,
-    el("div", { gap: BOARD_GAP }, ...ordered.slice(0, 2).map(board)),
+    ...ordered.slice(0, 2).map(table),
     footer,
   );
 }
 
-const BACKDROP_HEIGHT = 340;
+const BACKDROP_HEIGHT = 300;
 
 /**
  * The final SVG, bottom to top: the ground, the map's splash faded into it, Satori's card, and the

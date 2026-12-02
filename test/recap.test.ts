@@ -1,7 +1,7 @@
 // A synthetic E11 match built on the field names spike S2 confirmed. No real players' data.
 
 import { expect, test } from "bun:test";
-import { recapFromHenrikMatch, recapFromMatchDetails, teamByAcs, teamResult } from "../src/recap.ts";
+import { addRoundStats, type RecapPlayer as RP, recapFromHenrikMatch, recapFromMatchDetails, teamByAcs, teamResult } from "../src/recap.ts";
 
 const A = "aaaaaaaa-0000-0000-0000-00000000000a";
 const B = "bbbbbbbb-0000-0000-0000-00000000000b";
@@ -146,4 +146,49 @@ test("H2: the same formulas give the same numbers as E11 for the same totals", (
 test("H2: anything that isn't a match gives null", () => {
   expect(recapFromHenrikMatch(null)).toBeNull();
   expect(recapFromHenrikMatch({ metadata: { match_id: "m" }, players: [] })).toBeNull();
+});
+
+test("round stats: first kills and deaths, KAST with trades, 4Ks and aces by different enemies, plants and defuses", () => {
+  const mk = (puuid: string, teamId: string): RP => ({ puuid, riotName: null, teamId, partyId: null, agentId: "", tier: 0, kills: 0, deaths: 0, assists: 0, acs: 0, hsPercent: null, adr: null });
+  const players = [mk("a1", "A"), mk("a2", "A"), mk("b1", "B"), mk("b2", "B"), mk("b3", "B"), mk("b4", "B"), mk("b5", "B")];
+  const k = (round: number, time: number, killer: string, victim: string, assistants: string[] = []) => ({ round, time, killer, victim, assistants });
+  addRoundStats(players, {
+    rounds: 3,
+    kills: [
+      // Round 0: a1 aces; b1 opens on a2 first, and a1 trades him 2 s later.
+      k(0, 1000, "b1", "a2"),
+      k(0, 3000, "a1", "b1"),
+      k(0, 4000, "a1", "b2"),
+      k(0, 5000, "a1", "b3"),
+      k(0, 6000, "a1", "b4"),
+      k(0, 7000, "a1", "b5"),
+      // Round 1: a1 kills 4 different enemies plus a revived one again (still a 4K), a teamkill, and dies untraded.
+      k(1, 500, "a1", "b1"),
+      k(1, 900, "a1", "b2"),
+      k(1, 1200, "a1", "b3"),
+      k(1, 1500, "a1", "b1"),
+      k(1, 1800, "a1", "b4"),
+      k(1, 2000, "a1", "a2"),
+      k(1, 9000, "b5", "a1", ["b4"]),
+    ],
+    planters: [null, "a1", null],
+    defusers: ["b2", null, null],
+  });
+  const by = (id: string) => players.find((p) => p.puuid === id)!;
+  expect([by("a1").firstKills, by("b1").firstKills, by("a2").firstDeaths, by("b1").firstDeaths]).toEqual([1, 1, 1, 1]);
+  expect([by("a1").aces, by("a1").fourKs]).toEqual([1, 1]);
+  // a2: traded in round 0, killed by a teammate in round 1 (no K/A/S/T), survived round 2: 2 of 3.
+  expect(by("a2").kast).toBe(67);
+  // a1: kills in rounds 0 and 1, survived round 2.
+  expect(by("a1").kast).toBe(100);
+  // b4: died untraded in round 0, assisted in round 1, survived round 2.
+  expect(by("b4").kast).toBe(67);
+  expect([by("a1").plants, by("b2").defuses]).toEqual([1, 1]);
+});
+
+test("round stats are left out when a source has no kills", () => {
+  const p: RP = { puuid: "x", riotName: null, teamId: "A", partyId: null, agentId: "", tier: 0, kills: 1, deaths: 0, assists: 0, acs: 1, hsPercent: null, adr: null };
+  addRoundStats([p], { rounds: 5, kills: [], planters: [], defusers: [] });
+  expect(p.kast).toBeUndefined();
+  expect(p.aces).toBeUndefined();
 });

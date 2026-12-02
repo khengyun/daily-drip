@@ -29,7 +29,7 @@ const text = (node: unknown): string => {
 
 test("the card shows the result, map, tracked player by their Riot name, both boards; never an ID fragment", () => {
   const all = text(cardTree({ recap, tracked: ["me"], rr: { me: { matchId: recap.matchId, earned: 21, after: 45, tierAfter: 13, tierBefore: 13 } }, names, riotNames: { me: "Tyler#0001" } }));
-  for (const want of ["VICTORY", "13–9", "Ascent", "Tyler", "#0001", "+21 RR", "Gold 2 · 45", "Your team", "Enemy team"]) expect(all).toContain(want);
+  for (const want of ["VICTORY", "13–9", "Ascent", "Tyler", "#0001", "+21 RR", "Gold 2 · 45", "Your team", "Enemy team", "KAST", "FK·FD", "ACE"]) expect(all).toContain(want);
   expect(all).not.toContain("b2");
 });
 
@@ -70,4 +70,11 @@ test("missing glyphs: Han tries every CJK family, each subset under its own name
 test("kill-scored modes say points, not rounds", () => {
   expect(text(cardTree({ recap: { ...recap, queue: "hurm" }, tracked: ["me"], rr: {}, names }))).toContain("13 points");
   expect(text(cardTree({ recap, tracked: ["me"], rr: {}, names }))).toContain("13 rounds");
+});
+
+test("every tracked player on one team fits the same layout, each with their RR", () => {
+  const five = { ...recap, players: [...["me", "t2", "t3", "t4", "t5"].map((id, i) => player(id, "Blue", 300 - i * 10)), player("r1", "Red", 100)] };
+  const rr = Object.fromEntries(["me", "t2", "t3", "t4", "t5"].map((id, i) => [id, { matchId: "x", earned: 10 + i, after: 50, tierAfter: 13, tierBefore: 13 }]));
+  const all = text(cardTree({ recap: five, tracked: ["me", "t2", "t3", "t4", "t5"], rr, names }));
+  for (const n of [10, 11, 12, 13, 14]) expect(all).toContain(`+${n} RR`);
 });
