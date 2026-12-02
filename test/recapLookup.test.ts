@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Henrik } from "../src/henrik.ts";
-import { nthMatch, type Person, playerChoices, resolvePlayer } from "../src/recapLookup.ts";
+import { createMatchCache, findMatch, nthMatch, parseMatchPick, type Person, playerChoices, recentMatches, resolvePlayer } from "../src/recapLookup.ts";
 import type { MatchRecap } from "../src/recap.ts";
 import type { PdApi } from "../src/recapPoll.ts";
 import { LoginDeadError } from "../src/riot/login.ts";
@@ -15,6 +15,7 @@ const henrik: Henrik = {
   newestMatch: async () => null,
   matches: async () => [],
   rrHistory: async () => [],
+  match: async () => null,
 };
 
 test("autocomplete: people the bot knows by Discord or Riot name, labelled with both; a typed Riot ID to look up", () => {
@@ -54,9 +55,45 @@ test("a linked person whose sign-in is dead is read through HenrikDev; without H
     details: async () => { throw new Error("unused"); },
     rr: async () => [],
   };
-  const match = { matchId: "m1", queue: "unrated" } as MatchRecap;
+  const match = { matchId: "m1", queue: "unrated", completed: true, players: [{ puuid: "p2" }] } as MatchRecap;
   const viaHenrik: Henrik = { ...henrik, matches: async (region, puuid, n) => (region === "ap" && puuid === "p2" && n === 1 ? [match] : []) };
   const target = { kind: "person" as const, person: people[1]! };
   expect(await nthMatch(target, 1, { pd: dead, henrik: viaHenrik })).toEqual({ ok: true, value: { recap: match, puuid: "p2", rr: {} } });
   await expect(nthMatch(target, 1, { pd: dead, henrik: null })).rejects.toBeInstanceOf(LoginDeadError);
+});
+
+test("the match option: empty is the latest, a number counts back, a match ID picks that match", () => {
+  expect(parseMatchPick(null)).toEqual({ ok: true, value: { n: 1 } });
+  expect(parseMatchPick("3")).toEqual({ ok: true, value: { n: 3 } });
+  expect(parseMatchPick("4DBD625D-1111-2222-3333-444444444444")).toEqual({ ok: true, value: { matchId: "4dbd625d-1111-2222-3333-444444444444" } });
+  expect(parseMatchPick("11").ok).toBe(false);
+  expect(parseMatchPick("ascent").ok).toBe(false);
+});
+
+test("a match ID: details from the cache or HenrikDev; the player has to have played in it", async () => {
+  const m = { matchId: "aaaaaaaa-1111-2222-3333-444444444444", queue: "unrated", completed: true, players: [{ puuid: "p3" }] } as MatchRecap;
+  let fetched = 0;
+  const h: Henrik = { ...henrik, match: async (_region, id) => (fetched++, id === m.matchId ? m : null) };
+  const cache = createMatchCache();
+  const friend = { kind: "person" as const, person: people[2]! };
+  expect(await findMatch(friend, { matchId: m.matchId }, { pd: null, henrik: h, cache })).toMatchObject({ ok: true, value: { recap: m, puuid: "p3" } });
+  expect(await findMatch(friend, { matchId: m.matchId }, { pd: null, henrik: h, cache })).toMatchObject({ ok: true });
+  expect(fetched).toBe(1);
+  const other = { kind: "person" as const, person: people[1]! };
+  expect(await findMatch(other, { matchId: m.matchId }, { pd: null, henrik: h, cache })).toMatchObject({ ok: false, reason: expect.stringContaining("didn't play") });
+});
+
+test("recent matches: a linked person's list comes from their session, with details the cache already has", async () => {
+  const known = { matchId: "m-1", queue: "competitive", completed: true, players: [] } as unknown as MatchRecap;
+  const cache = createMatchCache();
+  cache.set(known);
+  const pd: PdApi = {
+    session: async () => ({}) as never,
+    dropSession: () => {},
+    history: async (_s, n) => [{ matchId: "m-1", startedAt: "2026-12-02T00:00:00.000Z", queue: "competitive" }, { matchId: "m-2", startedAt: "2026-12-01T00:00:00.000Z", queue: "unrated" }].slice(0, n),
+    details: async () => { throw new Error("unused"); },
+    rr: async () => [],
+  };
+  const list = await recentMatches({ kind: "person", person: people[0]! }, 10, { pd, henrik: null, cache });
+  expect(list.map((m) => [m.matchId, m.recap === known])).toEqual([["m-1", true], ["m-2", false]]);
 });

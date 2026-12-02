@@ -52,6 +52,8 @@ export interface Henrik {
   matches(region: string, puuid: string, size: number): Promise<MatchRecap[]>;
   /** H3. Newest first. */
   rrHistory(region: string, puuid: string): Promise<RrUpdate[]>;
+  /** H4. One match by ID; null when HenrikDev doesn't have it. */
+  match(region: string, matchId: string): Promise<MatchRecap | null>;
 }
 
 export function createHenrik(deps: HenrikDeps): Henrik {
@@ -144,6 +146,13 @@ export function createHenrik(deps: HenrikDeps): Henrik {
     },
 
     matches,
+
+    async match(region, matchId) {
+      const { status, body } = await get(`/valorant/v4/match/${encodeURIComponent(region)}/${encodeURIComponent(matchId)}`, "H4 match");
+      if (status === 404) return null;
+      if (status !== 200 || !body?.data) throw new UnexpectedResponseError(`H4 match returned ${status}`);
+      return recapFromHenrikMatch(body.data);
+    },
 
     async rrHistory(region, puuid) {
       const { status, body } = await get(`/valorant/v2/by-puuid/mmr-history/${encodeURIComponent(region)}/pc/${encodeURIComponent(puuid)}`, "H3 mmr history");

@@ -15,6 +15,7 @@ import { LoginDeadError } from "./riot/login.ts";
 import type { MatchRecap } from "./recap.ts";
 import type { RrState } from "./notify/recapMessage.ts";
 import type { PdApi } from "./recapPoll.ts";
+import type { Session } from "./riot/auth.ts";
 import type { RosterEntry } from "./roster.ts";
 
 export const MAX_MATCH_NUMBER = 10;
@@ -79,50 +80,124 @@ export async function resolvePlayer(input: string | null, callerId: string, peop
   return { ok: false, reason: partial.length > 1 ? `**${text}** matches ${partial.length} people; pick one of the suggestions.` : `Nobody on the bot is called **${text}**. Type a Riot ID like Name#TAG to look anyone up.` };
 }
 
+/** Match details by ID, kept across lookups: a match never changes once it's over. */
+export interface MatchCache {
+  get(matchId: string): MatchRecap | undefined;
+  set(recap: MatchRecap): void;
+}
+
+export function createMatchCache(max = 300): MatchCache {
+  const map = new Map<string, MatchRecap>();
+  return {
+    get: (id) => map.get(id),
+    set(recap) {
+      if (!recap.completed) return;
+      map.delete(recap.matchId);
+      map.set(recap.matchId, recap);
+      if (map.size > max) map.delete(map.keys().next().value as string);
+    },
+  };
+}
+
 export interface LookupDeps {
   pd: PdApi | null;
   henrik: Henrik | null;
+  cache?: MatchCache;
 }
 
-/** The target's Nth most recent match (1 = latest), with their RR when it's a competitive match and known. */
-export async function nthMatch(target: Target, n: number, deps: LookupDeps): Promise<Result<{ recap: MatchRecap; puuid: string; rr: Record<string, RrState> }>> {
-  if (!Number.isInteger(n) || n < 1 || n > MAX_MATCH_NUMBER) return { ok: false, reason: `Pick a match number from 1 (latest) to ${MAX_MATCH_NUMBER}.` };
-  const puuid = target.kind === "person" ? target.person.puuid : target.account.puuid;
-  const none = (what: string) => ({ ok: false as const, reason: `${what} has no match number ${n} in their recent history.` });
+/** Which match: the Nth most recent (1 = latest), or a match ID (from the match picker). */
+export type MatchPick = { n: number } | { matchId: string };
 
-  if (target.kind === "person" && target.person.linked && deps.pd) {
-    const pd = deps.pd;
-    const person = target.person;
-    try {
-      const session = await pd.session(asEntry(person));
-      const history = await pd.history(session, n);
-      const h = history[n - 1];
-      if (!h) return none(person.riotName ?? "They");
-      const recap = await pd.details(session, h.matchId);
-      const rr: Record<string, RrState> = {};
-      if (recap.queue === "competitive") {
-        const update = (await pd.rr(session)).find((u) => u.matchId === recap.matchId);
-        rr[puuid] = update ?? "none";
-      }
-      return { ok: true, value: { recap, puuid, rr } };
-    } catch (err) {
-      if (!(err instanceof LoginDeadError) || !deps.henrik) throw err;
-      log.warn("a linked person's Riot sign-in is dead; reading their match through HenrikDev", { member: person.discordUsername ?? person.discordUserId });
-    }
+const MATCH_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The `match` option: empty is the latest, a number counts back, a match ID picks that match. */
+export function parseMatchPick(input: string | null): Result<MatchPick> {
+  const text = (input ?? "").trim();
+  if (!text) return { ok: true, value: { n: 1 } };
+  if (MATCH_ID.test(text)) return { ok: true, value: { matchId: text.toLowerCase() } };
+  const n = Number(text);
+  if (Number.isInteger(n) && n >= 1 && n <= MAX_MATCH_NUMBER) return { ok: true, value: { n } };
+  return { ok: false, reason: `Pick a match from the list, or type a number from 1 (latest) to ${MAX_MATCH_NUMBER}.` };
+}
+
+/** A recent match, as the history lists it; `recap` when its details are already known. */
+export interface RecentMatch {
+  matchId: string;
+  startedAt: string;
+  queue: string;
+  recap?: MatchRecap;
+}
+
+const targetPuuid = (t: Target) => (t.kind === "person" ? t.person.puuid : t.account.puuid);
+const targetRegion = (t: Target) => (t.kind === "person" ? (t.person.region ?? "ap") : t.account.region);
+const targetName = (t: Target) => (t.kind === "person" ? (t.person.riotName ?? "They") : `${t.account.name}#${t.account.tag}`);
+
+/** Run `fn` with a linked person's session; null when they aren't linked, or their sign-in has died and HenrikDev can stand in. */
+async function viaPd<T>(target: Target, deps: LookupDeps, fn: (pd: PdApi, session: Session) => Promise<T>): Promise<T | null> {
+  if (target.kind !== "person" || !target.person.linked || !deps.pd) return null;
+  const pd = deps.pd;
+  try {
+    return await fn(pd, await pd.session(asEntry(target.person)));
+  } catch (err) {
+    if (!(err instanceof LoginDeadError) || !deps.henrik) throw err;
+    log.warn("a linked person's Riot sign-in is dead; reading their matches through HenrikDev", { member: target.person.discordUsername ?? target.person.discordUserId });
+    return null;
   }
+}
 
-  if (!deps.henrik) return { ok: false, reason: "Looking up matches for people who aren't linked needs a HenrikDev key." };
-  const region = target.kind === "person" ? (target.person.region ?? "ap") : target.account.region;
-  const list = await deps.henrik.matches(region, puuid, n);
-  const recap = list[n - 1];
-  const who = target.kind === "person" ? (target.person.riotName ?? "They") : `${target.account.name}#${target.account.tag}`;
-  if (!recap) return none(who);
+/** The target's newest `count` matches, newest first, with details where the cache (or HenrikDev) has them. */
+export async function recentMatches(target: Target, count: number, deps: LookupDeps): Promise<RecentMatch[]> {
+  const fromPd = await viaPd(target, deps, (pd, session) => pd.history(session, count));
+  if (fromPd) return fromPd.map((h) => ({ ...h, recap: deps.cache?.get(h.matchId) }));
+  if (!deps.henrik) throw new Error("Looking up matches for people who aren't linked needs a HenrikDev key.");
+  const recaps = await deps.henrik.matches(targetRegion(target), targetPuuid(target), count);
+  for (const r of recaps) deps.cache?.set(r);
+  return recaps.map((r) => ({ matchId: r.matchId, startedAt: r.startedAt, queue: r.queue, recap: r }));
+}
+
+/** One match's details: the cache, else the target's own session, else HenrikDev. */
+async function details(target: Target, matchId: string, deps: LookupDeps): Promise<MatchRecap | null> {
+  const cached = deps.cache?.get(matchId);
+  if (cached) return cached;
+  let recap = await viaPd(target, deps, (pd, session) => pd.details(session, matchId));
+  if (!recap) {
+    if (!deps.henrik) throw new Error("Looking up matches for people who aren't linked needs a HenrikDev key.");
+    recap = await deps.henrik.match(targetRegion(target), matchId);
+  }
+  if (recap) deps.cache?.set(recap);
+  return recap;
+}
+
+/** The picked match, with the target's RR when it's a competitive match and known. */
+export async function findMatch(target: Target, pick: MatchPick, deps: LookupDeps): Promise<Result<{ recap: MatchRecap; puuid: string; rr: Record<string, RrState> }>> {
+  const puuid = targetPuuid(target);
+  let matchId: string;
+  let known: MatchRecap | undefined;
+  if ("n" in pick) {
+    if (!Number.isInteger(pick.n) || pick.n < 1 || pick.n > MAX_MATCH_NUMBER) return { ok: false, reason: `Pick a match number from 1 (latest) to ${MAX_MATCH_NUMBER}.` };
+    const list = await recentMatches(target, pick.n, deps);
+    const entry = list[pick.n - 1];
+    if (!entry) return { ok: false, reason: `${targetName(target)} has no match number ${pick.n} in their recent history.` };
+    matchId = entry.matchId;
+    known = entry.recap;
+  } else {
+    matchId = pick.matchId;
+  }
+  const recap = known ?? (await details(target, matchId, deps));
+  if (!recap) return { ok: false, reason: "Couldn't find that match." };
+  if (!recap.players.some((p) => p.puuid === puuid)) return { ok: false, reason: `${targetName(target)} didn't play in that match.` };
   const rr: Record<string, RrState> = {};
   if (recap.queue === "competitive") {
-    const update = (await deps.henrik.rrHistory(region, puuid)).find((u) => u.matchId === recap.matchId);
-    rr[puuid] = update ?? "none";
+    const fromPd = await viaPd(target, deps, (pd, session) => pd.rr(session));
+    const updates = fromPd ?? (deps.henrik ? await deps.henrik.rrHistory(targetRegion(target), puuid) : []);
+    rr[puuid] = updates.find((u) => u.matchId === recap.matchId) ?? "none";
   }
   return { ok: true, value: { recap, puuid, rr } };
+}
+
+/** The target's Nth most recent match (1 = latest). */
+export function nthMatch(target: Target, n: number, deps: LookupDeps) {
+  return findMatch(target, { n }, deps);
 }
 
 /** A linked person as the roster entry shape the session cache keys on. */

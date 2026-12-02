@@ -20,7 +20,8 @@ import { track } from "./inflight.ts";
 import { log, redact } from "./log.ts";
 import { LoginDeadError } from "./riot/login.ts";
 import { type RecapInput, recapMessage, withCard } from "./notify/recapMessage.ts";
-import { type LookupDeps, MAX_MATCH_NUMBER, nthMatch, type Person, playerChoices, resolvePlayer } from "./recapLookup.ts";
+import type { MatchPicker } from "./matchPicker.ts";
+import { findMatch, type LookupDeps, MAX_MATCH_NUMBER, parseMatchPick, type Person, playerChoices, resolvePlayer } from "./recapLookup.ts";
 import * as roster from "./roster.ts";
 
 export const JOIN_YES = "recap:join:yes";
@@ -57,7 +58,7 @@ export const recapCommand = new SlashCommandBuilder()
       .setName("show")
       .setDescription("Recap of a recent match: yours, or anyone's")
       .addStringOption((o) => o.setName("player").setDescription("Someone on the bot, a Discord username, or a Riot ID (Name#TAG); empty = you").setAutocomplete(true).setMaxLength(100))
-      .addIntegerOption((o) => o.setName("match").setDescription(`1 = latest, 2 = the one before, up to ${MAX_MATCH_NUMBER}`).setMinValue(1).setMaxValue(MAX_MATCH_NUMBER)),
+      .addStringOption((o) => o.setName("match").setDescription(`Pick from their recent matches, or 1 = latest, 2 = the one before, up to ${MAX_MATCH_NUMBER}`).setAutocomplete(true).setMaxLength(40)),
   )
   .addSubcommand((s) =>
     s
@@ -65,6 +66,21 @@ export const recapCommand = new SlashCommandBuilder()
       .setDescription("Owner only: remove someone's recaps")
       .addUserOption((o) => o.setName("user").setDescription("Whose recaps to remove").setRequired(true)),
   );
+
+/** What autocomplete needs from an interaction (a subset of discord.js's). */
+export interface AutocompleteLike {
+  user: { id: string };
+  options: { getFocused(full: true): { name: string; value: string | number }; getString(name: string): string | null };
+  respond(choices: { name: string; value: string }[]): Promise<unknown>;
+}
+
+/** Choices for a `player` or `match` option, shared by /recap show, /praise and /blame. */
+export async function showChoices(a: AutocompleteLike, people: () => Person[], picker: MatchPicker | undefined): Promise<{ name: string; value: string }[]> {
+  const focused = a.options.getFocused(true);
+  if (focused.name === "player") return playerChoices(people(), String(focused.value));
+  if (focused.name === "match" && picker) return picker.choices(a.user.id, a.options.getString("player"), String(focused.value));
+  return [];
+}
 
 export interface RecapCommandDeps {
   ownerId: string;
@@ -82,6 +98,8 @@ export interface RecapCommandDeps {
   people: () => Person[];
   /** How /recap show fetches matches; null while recaps can't fetch anything. */
   lookup: LookupDeps;
+  /** The `match` option's list of recent matches. */
+  matchPicker?: MatchPicker;
   names: () => CatalogNames | null;
   /** Draws the recap card; null or a failure means the text recap. */
   card?: (input: RecapInput) => Promise<Uint8Array | null>;
@@ -168,15 +186,19 @@ export function createRecapCommands(deps: RecapCommandDeps) {
       case "show": {
         // Public, like /shop; fetching takes longer than Discord's 3 s.
         await i.deferReply();
-        const n = i.options.getInteger("match") ?? 1;
+        const pick = parseMatchPick(i.options.getString("match"));
         try {
+          if (!pick.ok) {
+            await i.editReply({ content: pick.reason, allowedMentions: { parse: [] } });
+            return;
+          }
           const people = deps.people();
           const target = await resolvePlayer(i.options.getString("player"), id, people, deps.henrik);
           if (!target.ok) {
             await i.editReply({ content: target.reason, allowedMentions: { parse: [] } });
             return;
           }
-          const found = await nthMatch(target.value, n, deps.lookup);
+          const found = await findMatch(target.value, pick.value, deps.lookup);
           if (!found.ok) {
             await i.editReply({ content: found.reason, allowedMentions: { parse: [] } });
             return;
@@ -191,7 +213,7 @@ export function createRecapCommands(deps: RecapCommandDeps) {
           const withTips = { ...input, tips };
           const message = withCard(recapMessage(withTips), png, withTips);
           const who = target.value.kind === "person" ? (target.value.person.riotName ?? target.value.person.discordUsername ?? "their") : `${target.value.account.name}#${target.value.account.tag}`;
-          const which = n === 1 ? "latest match" : `match ${n} back`;
+          const which = "matchId" in pick.value ? `match ${pick.value.matchId.slice(0, 8)}` : pick.value.n === 1 ? "latest match" : `match ${pick.value.n} back`;
           // On demand: mentions show names but ping nobody.
           await i.editReply({ ...message, content: `**Recap** · ${escapeMarkdown(who)}'s ${which}`, allowedMentions: { parse: [] } });
         } catch (err) {
@@ -261,10 +283,9 @@ export function createRecapCommands(deps: RecapCommandDeps) {
     log.info("a server member joined recaps", { member: b.user.username });
   }
 
-  /** Autocomplete for /recap show's player: people the bot knows, and a typed Riot ID. */
-  async function autocomplete(a: { options: { getFocused(full: true): { name: string; value: string | number } }; respond(choices: { name: string; value: string }[]): Promise<unknown> }): Promise<void> {
-    const focused = a.options.getFocused(true);
-    await a.respond(focused.name === "player" ? playerChoices(deps.people(), String(focused.value)) : []);
+  /** Autocomplete for /recap show: the player (people the bot knows, a typed Riot ID) and their recent matches. */
+  async function autocomplete(a: AutocompleteLike): Promise<void> {
+    await a.respond(await showChoices(a, deps.people, deps.matchPicker));
   }
 
   return { command, button, autocomplete };

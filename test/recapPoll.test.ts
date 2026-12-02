@@ -184,6 +184,7 @@ test("a followed friend goes through HenrikDev, RR from their MMR history", asyn
     newestMatch: async () => m,
     matches: async () => [m],
     rrHistory: async () => [rrUpdate("m-9", 15)],
+    match: async () => null,
   };
   const x = setup(roster, null, henrik);
   await x.poller.poll(roster[FRIEND]!, { sweep: false });

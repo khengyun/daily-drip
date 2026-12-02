@@ -64,10 +64,10 @@ export function helpEmbed(info: HelpInfo, opts: { isOwner: boolean; shared: bool
         `A recap card in <#${info.recapChannelId}> after each of your matches, pinging everyone on the list who played.`,
         "`/recap on` · `/recap off` · recaps for your linked account.",
         "`/recap join riot_id:` · not linked? Follow your Riot ID instead. `/recap leave` to stop.",
-        "`/recap show player: match:` · a recap of any recent match, anyone's: pick someone, type a Riot ID (Name#TAG) or a Discord name. `match` 1 is the latest, up to 10. Pings nobody.",
+        "`/recap show player: match:` · a recap of any recent match, anyone's: pick someone, type a Riot ID (Name#TAG) or a Discord name, then pick the match from their recent ones (or type 1 = latest, up to 10). Pings nobody.",
         "`/recap trigger mode:` · `presence` while Discord shows you playing; `poll` every 20 min if you hide your activity.",
         "`/recap list` · who gets recaps.",
-        "`/praise match:` · `/blame match:` · crown the MVP or roast the bottom frag of your squad's last match (the people in your voice channel, or everyone on the bot). After a match with two or more of you, the bot does both by itself.",
+        "`/praise player: match:` · `/blame player: match:` · crown the MVP or roast the bottom frag of a match (yours unless you pick someone), among your squad: the people in your voice channel, or everyone on the bot. After a match with two or more of you, the bot does both by itself.",
       ].join("\n"),
     });
   }

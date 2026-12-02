@@ -22,6 +22,7 @@ function setup(over: Partial<RecapCommandDeps> = {}) {
     newestMatch: async () => null,
     matches: async () => [],
     rrHistory: async () => [],
+    match: async () => null,
   };
   const deps: RecapCommandDeps = {
     ownerId: OWNER,
@@ -194,7 +195,8 @@ test("/recap show with no player: the caller's latest match, from their own sess
   expect(reply.content).toBe("**Recap** · Tyler#0001's latest match");
   expect(reply.allowedMentions).toEqual({ parse: [] });
   expect(reply.embeds[0].footer.text).toContain("m-1");
-  expect(pd.sessions).toEqual([OWNER]);
+  // One person's session (the bot's session cache makes the repeats free).
+  expect([...new Set(pd.sessions)]).toEqual([OWNER]);
 });
 
 test("/recap show match:2 picks the one before, with RR from the person's own session", async () => {
@@ -213,6 +215,7 @@ test("/recap show for a followed friend or any Riot ID goes through HenrikDev", 
     newestMatch: async () => null,
     matches: async (_r: string, puuid: string) => henrikMatches[puuid] ?? [],
     rrHistory: async () => [],
+    match: async () => null,
   };
   const x = setup({ henrik, people: () => [ownerPerson, followedPerson], lookup: { pd: null, henrik } });
   const friend = cmd(OWNER, "show", { player: "friendo" });

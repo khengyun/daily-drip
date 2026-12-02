@@ -23,7 +23,8 @@ import { createGemini, DEFAULT_GEMINI_MODELS } from "./gemini.ts";
 import { loadArt, renderRecapCard, renderVerdictCard } from "./notify/recapCard.ts";
 import type { RecapInput } from "./notify/recapMessage.ts";
 import { createRecapCommands, listenForRecapCommands, recapCommand } from "./recapCommands.ts";
-import type { Person } from "./recapLookup.ts";
+import { createMatchPicker } from "./matchPicker.ts";
+import { createMatchCache, type Person } from "./recapLookup.ts";
 import type { RecapPlayer } from "./recap.ts";
 import { type Captions, cannedCaptions, captions, pickVerdict, type Verdict } from "./verdict.ts";
 import { blameCommand, listenForVerdictCommands, praiseCommand, verdictMessage } from "./verdictCommands.ts";
@@ -370,6 +371,9 @@ function startRecaps() {
     const account = state.accounts[userId];
     return account?.role === "member" && account.member ? { kind: "member", puuid: account.puuid } : { kind: "none" };
   };
+  // Match details are shared by /recap show, /praise, /blame and the match picker: a finished match never changes.
+  const lookup = { pd, henrik, cache: createMatchCache() };
+  const matchPicker = createMatchPicker({ people, lookup, names: () => catalog?.names ?? null });
   listenForRecapCommands(
     client,
     createRecapCommands({
@@ -381,7 +385,8 @@ function startRecaps() {
       henrik,
       announce: async (text) => void (await poster.post({ content: text, embeds: [], allowedMentions: { parse: [] } })),
       people,
-      lookup: { pd, henrik },
+      lookup,
+      matchPicker,
       names: () => catalog?.names ?? null,
       card,
       tips,
@@ -395,7 +400,7 @@ function startRecaps() {
     if (!g || !channelId) return null;
     return [...g.voiceStates.cache.values()].filter((s) => s.channelId === channelId).map((s) => s.id);
   };
-  listenForVerdictCommands(client, { people, lookup: { pd, henrik }, voiceMates, build: buildVerdict });
+  listenForVerdictCommands(client, { people, lookup, voiceMates, build: buildVerdict, matchPicker });
 
   // Presence decides when to poll. Seed it from who is playing right now, then follow the updates.
   const guild = client.guilds.cache.get(config.DISCORD_GUILD_ID);

@@ -1,19 +1,24 @@
 // /praise and /blame, and the verdict message the automatic one shares (src/verdict.ts).
-// The squad: the people the bot knows who are in the caller's voice channel; if the caller isn't in
-// one, everyone the bot knows. The match: the caller's latest, or `match` back.
+// The player: the caller, or anyone (as /recap show). The match: their latest, `match` back, or one
+// picked from their recent matches. The squad: the people the bot knows who are in the caller's
+// voice channel; if the caller isn't in one, everyone the bot knows.
 
-import { type ChatInputCommandInteraction, type Client, escapeMarkdown, Events, SlashCommandBuilder } from "discord.js";
+import { type ChatInputCommandInteraction, type Client, escapeMarkdown, Events, SlashCommandBuilder, type SlashCommandStringOption } from "discord.js";
 import { track } from "./inflight.ts";
 import { log, redact } from "./log.ts";
 import type { DiscordMessage } from "./notify/discord.ts";
 import type { RecapPlayer } from "./recap.ts";
-import { type LookupDeps, MAX_MATCH_NUMBER, nthMatch, type Person } from "./recapLookup.ts";
+import type { MatchPicker } from "./matchPicker.ts";
+import { showChoices } from "./recapCommands.ts";
+import { findMatch, type LookupDeps, MAX_MATCH_NUMBER, parseMatchPick, type Person, resolvePlayer } from "./recapLookup.ts";
 import { type Captions, pickVerdict, type Verdict, type VerdictMode } from "./verdict.ts";
 
-const matchOption = (o: import("discord.js").SlashCommandIntegerOption) =>
-  o.setName("match").setDescription(`1 = your latest match, 2 = the one before, up to ${MAX_MATCH_NUMBER}`).setMinValue(1).setMaxValue(MAX_MATCH_NUMBER);
-export const praiseCommand = new SlashCommandBuilder().setName("praise").setDescription("Crown the MVP of your squad's last match").addIntegerOption(matchOption);
-export const blameCommand = new SlashCommandBuilder().setName("blame").setDescription("Roast the bottom frag of your squad's last match").addIntegerOption(matchOption);
+const playerOption = (o: SlashCommandStringOption) =>
+  o.setName("player").setDescription("Whose match: someone on the bot, a Discord username, or a Riot ID (Name#TAG); empty = you").setAutocomplete(true).setMaxLength(100);
+const matchOption = (o: SlashCommandStringOption) =>
+  o.setName("match").setDescription(`Pick from their recent matches, or 1 = latest, up to ${MAX_MATCH_NUMBER}`).setAutocomplete(true).setMaxLength(40);
+export const praiseCommand = new SlashCommandBuilder().setName("praise").setDescription("Crown the MVP of a squad's match").addStringOption(playerOption).addStringOption(matchOption);
+export const blameCommand = new SlashCommandBuilder().setName("blame").setDescription("Roast the bottom frag of a squad's match").addStringOption(playerOption).addStringOption(matchOption);
 
 export const VERDICT_FILE = "verdict.png";
 
@@ -43,33 +48,39 @@ export interface VerdictCommandDeps {
   voiceMates(userId: string): string[] | null;
   /** Captions, card and message for a verdict. */
   build(v: Verdict): Promise<DiscordMessage>;
+  matchPicker?: MatchPicker;
 }
 
 export async function handleVerdictCommand(i: ChatInputCommandInteraction, mode: VerdictMode, deps: VerdictCommandDeps): Promise<void> {
   await i.deferReply();
-  const n = i.options.getInteger("match") ?? 1;
+  const pick = parseMatchPick(i.options.getString("match"));
   try {
-    const people = deps.people();
-    const me = people.find((p) => p.discordUserId === i.user.id);
-    if (!me) {
-      await i.editReply({ content: "The bot doesn't know your Riot account yet: `/link` it, or follow it with `/recap join`.", allowedMentions: { parse: [] } });
+    if (!pick.ok) {
+      await i.editReply({ content: pick.reason, allowedMentions: { parse: [] } });
       return;
     }
-    const found = await nthMatch({ kind: "person", person: me }, n, deps.lookup);
+    const people = deps.people();
+    const target = await resolvePlayer(i.options.getString("player"), i.user.id, people, deps.lookup.henrik);
+    if (!target.ok) {
+      await i.editReply({ content: target.reason, allowedMentions: { parse: [] } });
+      return;
+    }
+    const found = await findMatch(target.value, pick.value, deps.lookup);
     if (!found.ok) {
       await i.editReply({ content: found.reason, allowedMentions: { parse: [] } });
       return;
     }
     const voice = deps.voiceMates(i.user.id);
     const squad = people.filter((p) => !voice || voice.includes(p.discordUserId)).map((p) => p.puuid);
-    const v = pickVerdict(found.value.recap, squad, mode, me.puuid);
+    const v = pickVerdict(found.value.recap, squad, mode, found.value.puuid);
     if (!v) {
       await i.editReply({ content: "Nobody to judge in that match.", allowedMentions: { parse: [] } });
       return;
     }
     const message = await deps.build(v);
     const scope = v.pool === "squad" ? (voice ? "the squad in your voice channel" : "the squad") : "your whole team (fewer than two of the squad played)";
-    await i.editReply({ ...message, content: `-# ${n === 1 ? "Latest match" : `Match ${n} back`}, judged among ${scope}\n${message.content}` });
+    const which = "matchId" in pick.value ? `Match ${pick.value.matchId.slice(0, 8)}` : pick.value.n === 1 ? "Latest match" : `Match ${pick.value.n} back`;
+    await i.editReply({ ...message, content: `-# ${which}, judged among ${scope}\n${message.content}` });
   } catch (err) {
     log.warn(`/${mode} failed`, { error: err });
     await i.editReply({ content: redact(`Couldn't judge that match: ${err instanceof Error ? err.message : String(err)}`), allowedMentions: { parse: [] } });
@@ -80,6 +91,10 @@ export function listenForVerdictCommands(client: Client, deps: VerdictCommandDep
   // Tracked, so a shutdown waits for commands still being answered (src/inflight.ts).
   client.on(Events.InteractionCreate, (interaction) =>
     void track(async () => {
+      if (interaction.isAutocomplete() && (interaction.commandName === "praise" || interaction.commandName === "blame")) {
+        await interaction.respond(await showChoices(interaction, deps.people, deps.matchPicker)).catch(() => {});
+        return;
+      }
       if (!interaction.isChatInputCommand()) return;
       if (interaction.commandName === "praise") await handleVerdictCommand(interaction, "praise", deps);
       else if (interaction.commandName === "blame") await handleVerdictCommand(interaction, "blame", deps);
