@@ -21,7 +21,8 @@ export interface GeminiDeps {
 
 export interface Gemini {
   /** The parsed JSON answer of the first model that answers. Throws when none does. */
-  json(prompt: string, schema: unknown, opts?: { temperature?: number; what?: string }): Promise<unknown>;
+  /** `system`: persona and rules, sent as Gemini's system instruction, apart from the prompt (the context). */
+  json(prompt: string, schema: unknown, opts?: { temperature?: number; what?: string; system?: string; maxOutputTokens?: number }): Promise<unknown>;
 }
 
 export function createGemini(deps: GeminiDeps): Gemini {
@@ -29,13 +30,14 @@ export function createGemini(deps: GeminiDeps): Gemini {
   const models = deps.model ? deps.model.split(",").map((m) => m.trim()).filter(Boolean) : [...DEFAULT_GEMINI_MODELS];
   const fetchFn = deps.fetch ?? fetch;
 
-  function generate(m: string, prompt: string, schema: unknown, temperature: number): Promise<Response> {
+  function generate(m: string, prompt: string, schema: unknown, temperature: number, system?: string, maxOutputTokens?: number): Promise<Response> {
     return fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": deps.key },
       body: JSON.stringify({
+        ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
         contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: { temperature, responseMimeType: "application/json", responseSchema: schema },
+        generationConfig: { temperature, responseMimeType: "application/json", responseSchema: schema, ...(maxOutputTokens ? { maxOutputTokens } : {}) },
       }),
       signal: AbortSignal.timeout(deps.timeoutMs ?? 15_000),
     });
@@ -49,7 +51,7 @@ export function createGemini(deps: GeminiDeps): Gemini {
       const failures: string[] = [];
       for (const m of models) {
         try {
-          res = await generate(m, prompt, schema, opts.temperature ?? 0.4);
+          res = await generate(m, prompt, schema, opts.temperature ?? 0.4, opts.system, opts.maxOutputTokens);
         } catch (err) {
           res = null;
           failures.push(`${m} ${err instanceof Error ? err.name : "error"}`);

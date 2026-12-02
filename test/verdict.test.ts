@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import type { Gemini } from "../src/gemini.ts";
 import type { MatchRecap, RecapPlayer } from "../src/recap.ts";
-import { cannedAppeal, cannedCaptions, cannedJudgement, DEFAULT_LINES, setVerdictLines, verdictLines, captionPrompt, captions, judge, judgementLine, judgementPrompt, pickVerdict, rank } from "../src/verdict.ts";
-import { JUDGEMENT_FILE, judgementMessage, keepVerdict, matchTogether, VERDICT_BUTTON, VERDICT_FILE, verdictMessage, withVerdictButtons } from "../src/verdictCommands.ts";
+import { appealLine, appealPrompt, cannedAppeal, englishLeak, lineOk, retrieveExamples, traits, cannedCaptions, cannedJudgement, DEFAULT_LINES, factSheet, grounded, setVerdictLines, verdictLines, captionPrompt, captions, judge, judgementLine, judgementPrompt, pickVerdict, rank } from "../src/verdict.ts";
+import { JUDGEMENT_FILE, judgementMessage, keepVerdict, matchTogether, quotedLines, VERDICT_BUTTON, VERDICT_FILE, verdictMessage, withVerdictButtons } from "../src/verdictCommands.ts";
 import { RECAP_BUTTON, recapMessage } from "../src/notify/recapMessage.ts";
 import type { Person } from "../src/recapLookup.ts";
 import type { Henrik } from "../src/henrik.ts";
@@ -16,6 +16,7 @@ const recap: MatchRecap = {
   players: [P("me", "Blue", 150), P("mate", "Blue", 280), P("mate2", "Blue", 150, 80), P("rando", "Blue", 90), P("rando2", "Blue", 300), P("enemy", "Red", 400)],
 };
 const nameOf = (p: RecapPlayer) => p.puuid;
+const both = (p: { system: string; user: string }) => `${p.system}\n${p.user}`;
 
 test("ranking: ACS, then KAST, then kills minus deaths", () => {
   expect(rank([P("a", "B", 150), P("b", "B", 150, 80), P("c", "B", 200), P("d", "B", 150, 80, 15, 5)]).map((p) => p.puuid)).toEqual(["c", "d", "b", "a"]);
@@ -52,8 +53,14 @@ test("built-in lines fill in the name and numbers, and stay the same for a match
 
 test("Gemini's lines get the real names in; when it fails, the built-in lines are used", async () => {
   const v = pickVerdict(recap, ["me", "mate"], "both", "me")!;
-  expect(captionPrompt(v, null)).not.toContain("#1");
-  const ok: Gemini = { json: async () => ({ mvp: "{name} diffed the lobby with 280 ACS", bottom: "{name} was sightseeing: 150 ACS" }) };
+  // Players go to Gemini by agent and numbers only, never by Riot ID.
+  expect(both(captionPrompt(v, null, 0, "mvp"))).not.toMatch(/mate#1|me#1/);
+  expect(both(captionPrompt(v, null, 0, "bottom"))).toContain("roast the squad's bottom frag");
+  // One request per line, told apart by the system rules.
+  const ok: Gemini = {
+    json: async (_p: string, _s: unknown, o?: { system?: string }) =>
+      o?.system?.includes("MVP") ? { line: "{name} diffed the lobby with 280 ACS" } : { line: "{name} was sightseeing: 150 ACS" },
+  };
   expect(await captions(v, null, nameOf, ok)).toEqual({ best: "mate diffed the lobby with 280 ACS", worst: "me was sightseeing: 150 ACS" });
   const down: Gemini = { json: async () => { throw new Error("503"); } };
   expect(await captions(v, null, nameOf, down)).toEqual(cannedCaptions(v, nameOf));
@@ -90,8 +97,9 @@ test("every scenario has its own built-in line: blame and praise, for top, mid a
 
 test("Gemini's judgement line gets the names in; failures fall back", async () => {
   const j = judge(recap, "rando2", "blame")!;
-  expect(judgementPrompt(j, null)).toContain("refuse to blame");
-  expect(judgementPrompt(j, null)).not.toContain("rando");
+  expect(both(judgementPrompt(j, null))).toContain("Refuse to blame them, and point at {other}");
+  expect(both(judgementPrompt(j, null))).toContain("{other} is their team's bottom frag");
+  expect(both(judgementPrompt(j, null))).not.toContain("rando");
   const ok = { json: async () => ({ line: "{name} carried; ask {other} what happened" }) };
   expect(await judgementLine(j, null, nameOf, ok)).toBe("rando2 carried; ask rando what happened");
   const down = { json: async () => { throw new Error("503"); } };
@@ -139,7 +147,7 @@ test("the owner's lines file replaces any built-in lines, and the language goes 
     expect(verdictLines().praise).toEqual(DEFAULT_LINES.praise);
     expect(verdictLines().appeal).toEqual(DEFAULT_LINES.appeal);
     expect(verdictLines().judged.blame.mid).toEqual(DEFAULT_LINES.judged.blame.mid);
-    expect(judgementPrompt(j, null)).toContain("in Klingon, the casual way Klingon-speaking VALORANT players talk (Qapla')");
+    expect(both(judgementPrompt(j, null))).toContain("in Klingon, the casual way Klingon-speaking VALORANT players talk (Qapla')");
     // The setting wins over the file's language.
     setVerdictLines({ language: "Klingon" }, "Elvish");
     expect(verdictLines().language).toBe("Elvish");
@@ -170,4 +178,98 @@ test("recaps carry 👑 Praise, 💀 Blame and 🧠 Coach me for their match", (
   const m = recapMessage({ recap, tracked: ["me"], rr: {}, names: null });
   const ids = m.components![0]!.toJSON().components.map((c) => (c as { custom_id: string }).custom_id);
   expect(ids).toEqual([RECAP_BUTTON.praise + "m-1", RECAP_BUTTON.blame + "m-1", RECAP_BUTTON.coach + "m-1"]);
+});
+
+test("grounding: the facts hold the verdict, place and ladder; a line with a made-up number is dropped", async () => {
+  const j = judge(recap, "me", "blame")!;
+  const facts = factSheet(recap, j.target, null);
+  expect(facts.text).toContain("#4 of 5 on their team (MID");
+  expect(facts.text).toContain("their team won 13–7");
+  expect(grounded("150 ACS, 10/10/2", facts.numbers)).toBe(true);
+  expect(grounded("qaStaH 999 ACS", facts.numbers)).toBe(false);
+  const madeUp = { json: async () => ({ line: "{name} qaStaH 999 ACS" }) };
+  expect(await judgementLine(j, null, nameOf, madeUp)).toBe(cannedJudgement(j, nameOf));
+});
+
+test("{other} is always a real player: blame points at the team's bottom frag, praise at its top frag; never an English fallback", async () => {
+  const mid = judge(recap, "me", "blame")!;
+  expect(mid.other?.puuid).toBe("rando");
+  expect(judge(recap, "me", "praise")!.other?.puuid).toBe("rando2");
+  const g = { json: async () => ({ line: "{name} mid 150 ACS, {other} 90 ACS" }) };
+  expect(await judgementLine(mid, null, nameOf, g)).toBe("me mid 150 ACS, rando 90 ACS");
+});
+
+test("the appeal hears the verdict it appeals, with the facts", async () => {
+  let prompt = "";
+  const g = { json: async (p: string) => ((prompt = p), { line: "⚖️ {name} 150 ACS" }) };
+  expect(await appealLine({ mode: "blame", recap, player: recap.players[0]!, verdict: "perfectly mid" }, null, nameOf, g)).toBe("⚖️ me 150 ACS");
+  expect(prompt).toContain('The verdict being appealed: "perfectly mid"');
+  expect(prompt).toContain("#4 of 5 on their team (MID");
+  expect(quotedLines("😐 **Blame** · x\n> perfectly mid\n> and \\*more\\*")).toBe("perfectly mid / and *more*");
+});
+
+test("retrieval: examples are picked by kind and verdict, best-matching the player's traits first", () => {
+  try {
+    setVerdictLines({
+      examples: [
+        { kind: "blame", standing: "bottom", tags: ["lowHS"], text: "A: low HS roast" },
+        { kind: "blame", standing: "bottom", tags: ["firstDeaths"], text: "B: first-death roast" },
+        { kind: "blame", standing: "mid", text: "C: mid tease" },
+        { kind: "praise", standing: "top", text: "D: hype" },
+        { kind: "nonsense", text: "dropped" },
+      ],
+    });
+    expect(verdictLines().examples).toHaveLength(4);
+    expect(retrieveExamples("blame", "bottom", ["firstDeaths"], 2)).toEqual(["B: first-death roast", "A: low HS roast"]);
+    expect(retrieveExamples("blame", "mid", [], 3)).toEqual(["C: mid tease"]);
+    expect(retrieveExamples("praise", "bottom", [], 3)).toEqual([]);
+    // They go into the prompt as tone examples, with their numbers off limits.
+    const j = judge(recap, "rando", "blame")!;
+    expect(judgementPrompt(j, null).user).toContain("Examples of the tone");
+  } finally {
+    setVerdictLines(null);
+  }
+});
+
+test("traits read the numbers: low HS, many first deaths, deaths over kills, the result", () => {
+  const p: RecapPlayer = { ...recap.players[0]!, hsPercent: 8, firstDeaths: 4, kills: 3, deaths: 12 };
+  expect(traits(recap, p)).toEqual(expect.arrayContaining(["lowHS", "firstDeaths", "manyDeaths", "won"]));
+});
+
+test("the language rule comes first (system) and last (the end of the message), and English slips are caught", () => {
+  try {
+    setVerdictLines({ language: "Klingon" });
+    const j = judge(recap, "me", "blame")!;
+    const pr = judgementPrompt(j, null);
+    expect(pr.system).toContain("The whole text in Klingon");
+    expect(pr.user.trim().endsWith("Hab SoSlI' Quch!")).toBe(false);
+    expect(pr.user.split("\n").at(-1)).toContain("Remember: Write in Klingon");
+    expect(englishLeak("the rest of the team qaStaH nuq")).toEqual(["the", "rest", "of", "the"]);
+    expect(englishLeak("qaStaH team, top frag 150 ACS")).toEqual([]);
+    // Short words other languages share or borrow (an, so, than, like) aren't flagged.
+    expect(englishLeak("jIH an so like than Qapla'")).toEqual([]);
+    expect(lineOk("ha ".repeat(300), new Set())).toBe(false);
+    expect(lineOk("qaStaH team 150 ACS", factSheet(recap, j.target, null).numbers)).toBe(true);
+    expect(lineOk("the rest of the team 150 ACS", factSheet(recap, j.target, null).numbers)).toBe(false);
+  } finally {
+    setVerdictLines(null);
+  }
+  expect(englishLeak("the rest of the team")).toEqual([]);
+});
+
+test("a line that fails the checks is asked for once more, then falls back", async () => {
+  try {
+    setVerdictLines({ language: "Klingon" });
+    const j = judge(recap, "me", "blame")!;
+    const answers = [{ line: "the rest of the team 150 ACS" }, { line: "{name} 150 ACS Qapla'" }];
+    let calls = 0;
+    const g = { json: async (_p: string, _s: unknown, o?: { system?: string }) => (calls++, expect(o?.system).toContain("Klingon"), answers.shift()) };
+    expect(await judgementLine(j, null, nameOf, g)).toBe("me 150 ACS Qapla'");
+    expect(calls).toBe(2);
+    const bad = { json: async () => ({ line: "the 999" }) };
+    expect(await judgementLine(j, null, nameOf, bad)).toBe(cannedJudgement(j, nameOf));
+  } finally {
+    setVerdictLines(null);
+  }
+  expect(both(appealPrompt({ mode: "blame", recap, player: recap.players[0]! }, null))).toContain("Start with ⚖️");
 });

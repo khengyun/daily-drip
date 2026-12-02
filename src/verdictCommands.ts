@@ -81,7 +81,7 @@ export interface VerdictCommandDeps {
 
 /** A verdict post before it's built: the squad's, or one player's, and the line on top. */
 export type VerdictPost = ({ kind: "verdict"; v: Verdict } | { kind: "judgement"; j: Judgement }) & { header: string };
-type VerdictContext = VerdictPost & { variant: number };
+type VerdictContext = VerdictPost & { variant: number; /** The line(s) last posted, for the appeal. */ line?: string };
 const contexts = new Map<string, VerdictContext>();
 export const VERDICT_BUTTON = { again: "jd:again:", appeal: "jd:appeal:" } as const;
 
@@ -111,7 +111,14 @@ export function withVerdictButtons(message: DiscordMessage, key: string, header:
 export async function postable(ctx: VerdictPost, deps: Pick<VerdictCommandDeps, "build" | "buildJudgement">): Promise<DiscordMessage> {
   const full: VerdictContext = { ...ctx, variant: 0 };
   const message = full.kind === "verdict" ? await deps.build(full.v) : await deps.buildJudgement(full.j);
+  full.line = quotedLines(message.content);
   return withVerdictButtons(message, keepVerdict(full), full.header);
+}
+
+/** The quoted lines of a verdict post (the "> " lines), for the appeal's context. */
+export function quotedLines(content: string): string | undefined {
+  const quoted = content.split("\n").filter((l) => l.startsWith("> ")).map((l) => l.slice(2).replace(/\\(.)/g, "$1"));
+  return quoted.length ? quoted.join(" / ") : undefined;
 }
 
 const EXPIRED = "This one is too old for buttons (the bot has restarted since). Run `/blame` or `/praise` again.";
@@ -126,17 +133,18 @@ async function onVerdictButton(b: ButtonInteraction, deps: VerdictCommandDeps): 
     await b.deferUpdate();
     ctx.variant += 1;
     const message = ctx.kind === "verdict" ? await deps.build(ctx.v, ctx.variant) : await deps.buildJudgement(ctx.j, ctx.variant);
+    ctx.line = quotedLines(message.content);
     const { replyTo: _r, ...edit } = withVerdictButtons(message, key, ctx.header);
     await b.editReply({ ...edit, attachments: [] } as never);
     return;
   }
   const c: AppealCase | null =
     ctx.kind === "judgement"
-      ? { mode: ctx.j.mode, recap: ctx.j.recap, player: ctx.j.target }
+      ? { mode: ctx.j.mode, recap: ctx.j.recap, player: ctx.j.target, verdict: ctx.line }
       : ctx.v.worst
-        ? { mode: "blame", recap: ctx.v.recap, player: ctx.v.worst }
+        ? { mode: "blame", recap: ctx.v.recap, player: ctx.v.worst, verdict: ctx.line }
         : ctx.v.best
-          ? { mode: "praise", recap: ctx.v.recap, player: ctx.v.best }
+          ? { mode: "praise", recap: ctx.v.recap, player: ctx.v.best, verdict: ctx.line }
           : null;
   if (!c) return void (await b.reply({ content: "Nothing to appeal.", flags: MessageFlags.Ephemeral }));
   await b.deferReply();

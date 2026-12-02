@@ -70,7 +70,19 @@ export interface VerdictLines {
   blame: string[];
   judged: Record<"praise" | "blame", Record<Standing, string[]>>;
   appeal: Record<"praise" | "blame", string[]>;
+  /** Example lines Gemini is shown for tone (retrieved per request by kind, verdict and the player's traits). */
+  examples?: LineExample[];
 }
+
+/** One example for the retrieval: what it's for, the verdict it fits, and the traits it plays on. */
+export interface LineExample {
+  kind: ExampleKind;
+  standing?: Standing;
+  tags?: string[];
+  text: string;
+}
+
+export type ExampleKind = "mvp" | "bottom" | "blame" | "praise" | "appeal-blame" | "appeal-praise";
 
 export const DEFAULT_LINES: VerdictLines = {
   language: "English",
@@ -163,8 +175,21 @@ export function setVerdictLines(over: unknown, language?: string): VerdictLines 
     blame: list(o.blame, d.blame),
     judged: { blame: byStanding(judged.blame, d.judged.blame), praise: byStanding(judged.praise, d.judged.praise) },
     appeal: { blame: list(appeal.blame, d.appeal.blame), praise: list(appeal.praise, d.appeal.praise) },
+    ...exampleList(o.examples),
   };
   return lines;
+}
+
+function exampleList(raw: unknown): { examples?: LineExample[] } {
+  const examples = (Array.isArray(raw) ? raw : []).flatMap((e): LineExample[] => {
+      const x = (typeof e === "object" && e !== null ? e : {}) as Record<string, unknown>;
+      const kinds: ExampleKind[] = ["mvp", "bottom", "blame", "praise", "appeal-blame", "appeal-praise"];
+      if (!kinds.includes(x.kind as ExampleKind) || typeof x.text !== "string" || !x.text.trim()) return [];
+      const standing = ["top", "mid", "bottom"].includes(x.standing as string) ? (x.standing as Standing) : undefined;
+      const tags = Array.isArray(x.tags) ? x.tags.filter((t): t is string => typeof t === "string") : [];
+      return [{ kind: x.kind as ExampleKind, ...(standing ? { standing } : {}), tags, text: x.text.trim() }];
+    });
+  return examples.length ? { examples } : {};
 }
 
 /** How Gemini is told which language to write in. */
@@ -190,40 +215,189 @@ export function cannedCaptions(v: Verdict, nameOf: (p: RecapPlayer) => string, v
   };
 }
 
-/** The prompt for Gemini's one-liners: numbers and agents only; the two players are MVP and BOTTOM. */
-export function captionPrompt(v: Verdict, names: CatalogNames | null): string {
-  const line = (label: string, p: RecapPlayer) =>
-    `${label}: ${names?.agents[p.agentId] ?? "unknown agent"}, K/D/A ${p.kills}/${p.deaths}/${p.assists}, ACS ${p.acs}, ADR ${p.adr}, HS ${p.hsPercent}%, KAST ${p.kast ?? "n/a"}%, first kills ${p.firstKills ?? "n/a"}, first deaths ${p.firstDeaths ?? "n/a"}, aces ${p.aces ?? 0}`;
-  const team = v.recap.teams.find((t) => t.teamId === v.teamId);
+// ---------- grounding: the facts Gemini may use ----------
+
+const STANDING_TEXT: Record<Standing, string> = { top: "TOP FRAG", mid: "MID (neither top nor bottom frag)", bottom: "BOTTOM FRAG" };
+/** Game words that may stay in English whatever the language. */
+const GAME_WORDS = "ACS, K/D/A, KAST, ADR, HS, top frag, bot frag, carry, feed, clutch, ace, entry, diff, rank";
+
+/**
+ * Everything true about one player in one match, as Gemini's only source: the match and score, their
+ * numbers, their place on the team and in the lobby, and their team's ladder (by agent; no names).
+ * `numbers` is every number in it, for the grounding check.
+ */
+export function factSheet(recap: MatchRecap, player: RecapPlayer, names: CatalogNames | null): { text: string; numbers: Set<string> } {
+  const agent = (p: RecapPlayer) => names?.agents[p.agentId] ?? "unknown agent";
+  const map = recap.mapName ?? names?.maps[recap.mapId] ?? names?.maps[recap.mapId.toLowerCase()] ?? "unknown map";
+  const mine = recap.teams.find((t) => t.teamId === player.teamId);
+  const theirs = recap.teams.find((t) => t.teamId !== player.teamId);
+  const team = recap.players.filter((p) => p.teamId === player.teamId);
+  const ladder = rank(team.length >= 3 ? team : recap.players);
+  const place = ladder.findIndex((p) => p.puuid === player.puuid) + 1;
+  const lobbyPlace = rank(recap.players).findIndex((p) => p.puuid === player.puuid) + 1;
+  const standing: Standing = place === 1 ? "top" : place === ladder.length ? "bottom" : "mid";
+  const avg = (f: (p: RecapPlayer) => number | null | undefined) => {
+    const v = ladder.map(f).filter((x): x is number => typeof x === "number");
+    return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null;
+  };
+  const n = (x: number | null | undefined, suffix = "") => (x === null || x === undefined ? "n/a" : `${x}${suffix}`);
+  const result = mine && theirs ? `${mine.won ? "won" : theirs.won ? "lost" : "drew"} ${mine.roundsWon}–${theirs.roundsWon}` : "unknown result";
+  const text = [
+    `Match: ${map}, ${recap.queue || "custom"}, ${recap.rounds} rounds, ${recap.lengthMinutes} min; their team ${result}.`,
+    `The player ({name}): ${agent(player)}, K/D/A ${n(player.kills)}/${n(player.deaths)}/${n(player.assists)}, ACS ${n(player.acs)}, ADR ${n(player.adr)}, HS ${n(player.hsPercent, "%")}, KAST ${n(player.kast, "%")}, first kills ${n(player.firstKills)}, first deaths ${n(player.firstDeaths)}, 4Ks ${n(player.fourKs)}, aces ${n(player.aces)}, plants ${n(player.plants)}, defuses ${n(player.defuses)}.`,
+    `Their place by ACS: #${place} of ${ladder.length} on their team (${STANDING_TEXT[standing]}), #${lobbyPlace} of ${recap.players.length} in the lobby.`,
+    `Their team, by ACS: ${ladder.map((p, i) => `#${i + 1} ${agent(p)}${p.puuid === player.puuid ? " (this player)" : ""} ${n(p.acs)} ACS ${n(p.kills)}/${n(p.deaths)}/${n(p.assists)}`).join("; ")}.`,
+    `Team averages: ACS ${n(avg((p) => p.acs))}, ADR ${n(avg((p) => p.adr))}, KAST ${n(avg((p) => p.kast), "%")}.`,
+  ].join("\n");
+  return { text, numbers: new Set(text.match(/\d+/g) ?? []) };
+}
+
+/** Every number in a line is one from the facts (small counts up to 5 are always fine); otherwise it was made up. */
+export function grounded(line: string, numbers: Set<string>): boolean {
+  return (line.match(/\d+/g) ?? []).every((x) => numbers.has(x) || Number(x) <= 5);
+}
+
+// ---------- prompts: system rules, retrieved context, checked answers ----------
+
+/**
+ * A prompt in two parts: who to be and the rules (Gemini's system instruction), and this request's
+ * context: the facts, the retrieved examples and the task, ending on the language rule again, so a
+ * long context can't make the model drift into English.
+ */
+export interface Prompt {
+  system: string;
+  user: string;
+}
+
+function languageLine(): string {
+  return lines.language.toLowerCase() === "english"
+    ? "Write in English, casual gamer talk."
+    : `Write ${languageRule()}. The whole text in ${lines.language}: no English words or phrases except these game words: ${GAME_WORDS}.`;
+}
+
+function systemRules(task: string): string {
   return [
-    "Friends just finished a VALORANT match together and want their bot to hype the best player and roast the worst one, meme style.",
-    `Write one line for each player given, ${languageRule()}:`,
-    "for MVP, over-the-top praise; for BOTTOM, a playful, good-natured roast.",
-    "Rules: at most 140 characters each; quote at least one of their numbers; write about them in the third person as {name} (the literal placeholder, kept as is);",
-    "never mention appearance, identity, nationality or anything outside the game; no slurs, no swearing at the player.",
-    `Their team ${team?.won ? "won" : "lost"} ${team?.roundsWon ?? "?"} rounds to ${v.recap.teams.find((t) => t.teamId !== v.teamId)?.roundsWon ?? "?"}.`,
-    ...(v.best ? [line("MVP", v.best)] : []),
-    ...(v.worst ? [line("BOTTOM", v.worst)] : []),
+    "You are the hype-and-roast bot of a group of friends who play VALORANT together.",
+    task,
+    "Use ONLY the facts in the message. Never invent numbers, events, positions or roles, and never contradict the verdict: if they were MID, don't call them top or bottom frag; if their team lost, don't say it won.",
+    languageLine(),
+    "Be genuinely funny: meme humour, exaggeration, comparisons and wordplay, the way friends who speak that language joke with each other. Quote real numbers to land the joke.",
+    "Good-natured: never mention appearance, identity, nationality or anything outside the game; no slurs, no swearing at the player.",
   ].join("\n");
 }
 
-/** One-liners from Gemini when there is one, else (or when it fails) the built-in ones. */
+function userMessage(sections: (string | null)[]): string {
+  return [...sections.filter((x): x is string => Boolean(x)), `Remember: ${languageLine()}`].join("\n\n");
+}
+
+/** What a player's numbers say about them, as tags for retrieving examples that fit. */
+export function traits(recap: MatchRecap, p: RecapPlayer): string[] {
+  const team = recap.players.filter((x) => x.teamId === p.teamId);
+  const avg = (f: (x: RecapPlayer) => number | null | undefined) => {
+    const v = team.map(f).filter((x): x is number => typeof x === "number");
+    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+  };
+  const hsAvg = avg((x) => x.hsPercent);
+  const t: string[] = [];
+  if (p.hsPercent !== null && (p.hsPercent < 12 || (hsAvg !== null && p.hsPercent < hsAvg - 6))) t.push("lowHS");
+  if (p.hsPercent !== null && p.hsPercent >= 30) t.push("highHS");
+  if ((p.firstDeaths ?? 0) >= 3) t.push("firstDeaths");
+  if ((p.firstKills ?? 0) >= 3) t.push("entry");
+  if (p.kast !== undefined && p.kast !== null && p.kast < 65) t.push("lowKAST");
+  if (p.kast !== undefined && p.kast !== null && p.kast >= 80) t.push("highKAST");
+  if (p.deaths !== null && p.kills !== null && p.deaths >= p.kills + 5) t.push("manyDeaths");
+  if (p.assists !== null && p.assists >= 10) t.push("assists");
+  if ((p.aces ?? 0) > 0) t.push("ace");
+  if ((p.fourKs ?? 0) > 0) t.push("4k");
+  const mine = recap.teams.find((x) => x.teamId === p.teamId);
+  if (mine) t.push(mine.won ? "won" : "lost");
+  return t;
+}
+
+/** Up to `k` examples for this kind and verdict, best-matching the traits first; `variant` rotates ties. */
+export function retrieveExamples(kind: ExampleKind, standing: Standing | null, tags: string[], k = 3, variant = 0): string[] {
+  const pool = (lines.examples ?? []).filter((e) => e.kind === kind && (!e.standing || !standing || e.standing === standing));
+  const scored = pool.map((e, i) => ({ e, score: (e.standing && e.standing === standing ? 2 : 0) + (e.tags ?? []).filter((t) => tags.includes(t)).length, i }));
+  scored.sort((a, b) => b.score - a.score || ((a.i + variant) % pool.length) - ((b.i + variant) % pool.length));
+  return scored.slice(0, k).map((x) => x.e.text);
+}
+
+function examplesSection(examples: string[]): string | null {
+  return examples.length ? `Examples of the tone (style only: never copy them, and never use their numbers):\n${examples.map((e) => `- ${e}`).join("\n")}` : null;
+}
+
+/** Common English words that mean a line slipped out of the chosen language. */
+// Only words unlikely to be words of another Latin-script language written without accents, or borrowed by it:
+// short ones like "an", "on", "so", "than" or "like" would flag good lines.
+const ENGLISH = new Set("the rest of and with but not is are was were his her their they this that for just very you she too what who why how when because still even only really been then into from all some any every much more most less".split(" "));
+
+/** English words in a line that should be in another language (none for English). */
+export function englishLeak(text: string): string[] {
+  if (lines.language.toLowerCase() === "english") return [];
+  return (text.toLowerCase().match(/[a-z']+/g) ?? []).filter((w) => ENGLISH.has(w));
+}
+
+/** Longer than this, a line has run away (models sometimes loop: "ha ha ha…"). */
+export const MAX_LINE = 420;
+
+/** A line passes when it isn't empty or runaway, its numbers are all in the facts, and it stays in the language. */
+export function lineOk(text: unknown, numbers: Set<string>): text is string {
+  return typeof text === "string" && text.trim().length > 0 && text.length <= MAX_LINE && grounded(text, numbers) && englishLeak(text).length === 0;
+}
+
+/** Ask, check, and ask once more if the answer fails the checks; null when both fail. */
+async function askChecked<T>(gemini: Gemini, prompt: Prompt, schema: unknown, what: string, accept: (answer: unknown) => T | null): Promise<T | null> {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    let answer: unknown;
+    try {
+      // The cap stops a runaway answer early; a cut-off one isn't valid JSON, and counts as a failed attempt.
+      answer = await gemini.json(prompt.user, schema, { temperature: 1, what, system: prompt.system, maxOutputTokens: 1024 });
+    } catch (err) {
+      if (!(err instanceof SyntaxError)) throw err;
+      log.info("Gemini's answer wasn't valid JSON (cut off or runaway)", { what, attempt });
+      continue;
+    }
+    const ok = accept(answer);
+    if (ok) return ok;
+    log.info("Gemini's answer failed the checks (made-up number, wrong language, or runaway)", { what, attempt });
+  }
+  return null;
+}
+
+/** The prompt for the squad's MVP or bottom frag line: one player per request (both in one answer ran away). */
+export function captionPrompt(v: Verdict, names: CatalogNames | null, variant = 0, which: "mvp" | "bottom" = "mvp"): Prompt {
+  const p = which === "mvp" ? v.best : v.worst;
+  const among = v.pool === "squad" ? `of the ${v.ranked.length} friends in the squad` : "of their team";
+  const task =
+    which === "mvp"
+      ? `After a match, hype the squad's MVP: the best by ACS ${among}. Over-the-top hype.`
+      : `After a match, roast the squad's bottom frag: the worst by ACS ${among}. A playful roast.`;
+  return {
+    system: systemRules(`${task} Two or three sentences, at most 260 characters, quoting at least two of their numbers; write about them in the third person as {name} (the literal placeholder, kept as is).`),
+    user: userMessage([p ? `Facts:\n${factSheet(v.recap, p, names).text}` : null, examplesSection(p ? retrieveExamples(which, null, traits(v.recap, p), 3, variant) : [])]),
+  };
+}
+
+/** MVP and bottom-frag lines from Gemini (one request each, in parallel) when they pass the checks, else the built-in ones. */
 export async function captions(v: Verdict, names: CatalogNames | null, nameOf: (p: RecapPlayer) => string, gemini: Gemini | null, variant = 0): Promise<Captions> {
   const canned = cannedCaptions(v, nameOf, variant);
   if (!gemini) return canned;
-  try {
-    const answer = (await gemini.json(
-      captionPrompt(v, names),
-      { type: "OBJECT", properties: { mvp: { type: "STRING" }, bottom: { type: "STRING" } } },
-      { temperature: 1, what: "verdict lines" },
-    )) as { mvp?: unknown; bottom?: unknown };
-    const clean = (text: unknown, p: RecapPlayer | null) =>
-      p && typeof text === "string" && text.trim() ? text.trim().replaceAll("{name}", nameOf(p)).slice(0, 200) : undefined;
-    return { best: clean(answer.mvp, v.best) ?? canned.best, worst: clean(answer.bottom, v.worst) ?? canned.worst };
-  } catch (err) {
-    log.warn("verdict lines from Gemini failed; using the built-in ones", { error: err });
-    return canned;
-  }
+  const one = async (which: "mvp" | "bottom", p: RecapPlayer | null): Promise<string | undefined> => {
+    if (!p) return undefined;
+    const numbers = factSheet(v.recap, p, names).numbers;
+    try {
+      const line = await askChecked(gemini, captionPrompt(v, names, variant, which), { type: "OBJECT", properties: { line: { type: "STRING" } }, required: ["line"] }, `verdict ${which}`, (a) => {
+        const text = (a as { line?: unknown }).line;
+        return lineOk(text, numbers) ? text : null;
+      });
+      return line ? line.trim().replaceAll("{name}", nameOf(p)) : undefined;
+    } catch (err) {
+      log.warn("verdict line from Gemini failed; using a built-in one", { which, error: err });
+      return undefined;
+    }
+  };
+  const [best, worst] = await Promise.all([one("mvp", v.best), one("bottom", v.worst)]);
+  return { best: best ?? canned.best, worst: worst ?? canned.worst };
 }
 
 // ---------- judging one player: /blame player, /praise player ----------
@@ -244,6 +418,8 @@ export interface Judgement {
   culprit: RecapPlayer | null;
   /** Praise on a bottom frag points here instead: their team's top frag. */
   hero: RecapPlayer | null;
+  /** Who {other} is in a line: for blame, the team's bottom frag; for praise, its top frag (never the target). */
+  other: RecapPlayer | null;
 }
 
 /** Where `puuid` placed in that match: top frag, bottom frag, or mid, within their team. */
@@ -267,13 +443,14 @@ export function judge(recap: MatchRecap, puuid: string, mode: "praise" | "blame"
     standing,
     culprit: mode === "blame" && standing === "top" && last && last.puuid !== puuid ? last : null,
     hero: mode === "praise" && standing === "bottom" && ranked[0] && ranked[0].puuid !== puuid ? ranked[0] : null,
+    other: mode === "blame" ? (last && last.puuid !== puuid ? last : (ranked[ranked.length - 2] ?? null)) : ranked[0] && ranked[0].puuid !== puuid ? ranked[0] : (ranked[1] ?? null),
   };
 }
 
 function judgedFill(template: string, j: Judgement, nameOf: (p: RecapPlayer) => string): string {
   const p = j.target;
   const kda = p.kills === null ? "no stats" : `${p.kills}/${p.deaths}/${p.assists}`;
-  const other = j.culprit ?? j.hero;
+  const other = j.other;
   return template
     .replaceAll("{name}", nameOf(p))
     .replaceAll("{acs}", String(p.acs ?? "?"))
@@ -292,33 +469,33 @@ export function cannedJudgement(j: Judgement, nameOf: (p: RecapPlayer) => string
   return judgedFill(pool[h % pool.length] as string, j, nameOf);
 }
 
-/** The prompt for Gemini's line: numbers, agents and places only; the judged player is {name}, the other {other}. */
-export function judgementPrompt(j: Judgement, names: CatalogNames | null): string {
-  const p = j.target;
+/** The prompt for one player's line: their facts, their verdict, who {other} is, and examples that fit. */
+export function judgementPrompt(j: Judgement, names: CatalogNames | null, variant = 0): Prompt {
+  const agent = (p: RecapPlayer | null) => (p ? (names?.agents[p.agentId] ?? "a teammate") : "a teammate");
+  const other = j.other ? `{other} is their team's ${j.mode === "blame" ? "bottom frag" : "top frag"} (${agent(j.other)}, ${j.other.acs} ACS); mention {other} only as that.` : "Don't mention anyone else.";
   const what =
     j.mode === "blame"
-      ? { bottom: "They bottom-fragged: roast them, good-naturedly.", mid: "They were mid: tease them for being average; not really the problem.", top: "They top-fragged: refuse to blame them, and point at {other} (their team's bottom frag) instead." }[j.standing]
-      : { top: "They top-fragged: over-the-top hype.", mid: "They were mid: a backhanded compliment.", bottom: "They bottom-fragged: a mock-desperate search for something to praise, crediting {other} (their top frag) for the carry." }[j.standing];
-  return [
-    `A friend asked their Discord bot to ${j.mode} a teammate after a VALORANT match. Write one meme-style line about them,`,
-    `${languageRule()}.`,
-    what,
-    "Rules: at most 160 characters; quote at least one of their numbers; write {name} (the literal placeholder, kept as is) for them and {other} for the other player;",
-    "never mention appearance, identity, nationality or anything outside the game; no slurs, no swearing at the player.",
-    `${names?.agents[p.agentId] ?? "unknown agent"}, K/D/A ${p.kills}/${p.deaths}/${p.assists}, ACS ${p.acs}, ADR ${p.adr}, HS ${p.hsPercent}%, KAST ${p.kast ?? "n/a"}%, first kills ${p.firstKills ?? "n/a"}, first deaths ${p.firstDeaths ?? "n/a"}, aces ${p.aces ?? 0}.`,
-    `Place: #${j.place} of ${j.ranked.length} on their team by ACS, #${j.lobbyPlace} of ${j.recap.players.length} in the lobby.`,
-  ].join("\n");
+      ? { bottom: "Verdict: BOTTOM FRAG. Roast them.", mid: "Verdict: MID. Tease them for being perfectly average: not really the problem, not the solution either.", top: "Verdict: TOP FRAG. Refuse to blame them, and point at {other} instead." }[j.standing]
+      : { top: "Verdict: TOP FRAG. Over-the-top hype.", mid: "Verdict: MID. A backhanded compliment.", bottom: "Verdict: BOTTOM FRAG. A mock-desperate search for something to praise, and credit {other} for the carry." }[j.standing];
+  return {
+    system: systemRules(
+      `A friend asked you to ${j.mode} a teammate after a match. Write a short, funny paragraph about them: two or three sentences, at most 300 characters, quoting at least two of their numbers; write {name} (the literal placeholder, kept as is) for them.`,
+    ),
+    user: userMessage([`Facts:\n${factSheet(j.recap, j.target, names).text}`, `${what}\n${other}`, examplesSection(retrieveExamples(j.mode, j.standing, traits(j.recap, j.target), 3, variant))]),
+  };
 }
 
-/** Gemini's line when there is one, else (or when it fails) a built-in one. */
+/** Gemini's line when there is one and it passes the checks, else a built-in one. */
 export async function judgementLine(j: Judgement, names: CatalogNames | null, nameOf: (p: RecapPlayer) => string, gemini: Gemini | null, variant = 0): Promise<string> {
   const canned = cannedJudgement(j, nameOf, variant);
   if (!gemini) return canned;
+  const numbers = factSheet(j.recap, j.target, names).numbers;
   try {
-    const answer = (await gemini.json(judgementPrompt(j, names), { type: "OBJECT", properties: { line: { type: "STRING" } }, required: ["line"] }, { temperature: 1, what: `${j.mode} line` })) as { line?: unknown };
-    if (typeof answer.line !== "string" || !answer.line.trim()) return canned;
-    const other = j.culprit ?? j.hero;
-    return answer.line.trim().replaceAll("{name}", nameOf(j.target)).replaceAll("{other}", other ? nameOf(other) : "the rest of the team").slice(0, 220);
+    const line = await askChecked(gemini, judgementPrompt(j, names, variant), { type: "OBJECT", properties: { line: { type: "STRING" } }, required: ["line"] }, `${j.mode} line`, (a) => {
+      const text = (a as { line?: unknown }).line;
+      return lineOk(text, numbers) && (j.other || !text.includes("{other}")) ? text : null;
+    });
+    return line ? line.trim().replaceAll("{name}", nameOf(j.target)).replaceAll("{other}", j.other ? nameOf(j.other) : "").slice(0, 340) : canned;
   } catch (err) {
     log.warn("judgement line from Gemini failed; using a built-in one", { error: err });
     return canned;
@@ -328,7 +505,8 @@ export async function judgementLine(j: Judgement, names: CatalogNames | null, na
 // ---------- the appeal ----------
 
 /** Who an appeal speaks for: the judged player, or the verdict's bottom frag (blame) or MVP (praise). */
-export type AppealCase = { mode: "praise" | "blame"; recap: MatchRecap; player: RecapPlayer };
+/** `verdict`: the line being appealed, when known. */
+export type AppealCase = { mode: "praise" | "blame"; recap: MatchRecap; player: RecapPlayer; verdict?: string };
 
 export function cannedAppeal(c: AppealCase, nameOf: (p: RecapPlayer) => string, variant = 0): string {
   const pool = lines.appeal[c.mode];
@@ -341,21 +519,35 @@ export function cannedAppeal(c: AppealCase, nameOf: (p: RecapPlayer) => string, 
     .replaceAll("{kda}", p.kills === null ? "?" : `${p.kills}/${p.deaths}/${p.assists}`);
 }
 
-/** The appeal: a mock defence (blame) or a mock objection (praise), from Gemini or built in. */
+/** The prompt for an appeal: the verdict being appealed, the player's facts, and examples that fit. */
+export function appealPrompt(c: AppealCase, names: CatalogNames | null, variant = 0): Prompt {
+  const facts = factSheet(c.recap, c.player, names);
+  const place = judge(c.recap, c.player.puuid, c.mode);
+  return {
+    system: systemRules(
+      c.mode === "blame"
+        ? "A player was blamed by you after a match. Write their mock courtroom appeal, like an overdramatic lawyer: argue from their real numbers (their best ones), plus one ridiculous excuse. Start with ⚖️; two or three sentences, at most 320 characters; write {name} (the literal placeholder) for them."
+        : "A player was praised by you after a match. Write a salty mock objection from a hater, courtroom style, nitpicking their real numbers (their weakest ones), which the court then rejects. Start with ⚖️; two or three sentences, at most 320 characters; write {name} (the literal placeholder) for them.",
+    ),
+    user: userMessage([
+      `Facts:\n${facts.text}`,
+      c.verdict ? `The verdict being appealed: "${c.verdict}"` : null,
+      examplesSection(retrieveExamples(c.mode === "blame" ? "appeal-blame" : "appeal-praise", place?.standing ?? null, traits(c.recap, c.player), 2, variant)),
+    ]),
+  };
+}
+
+/** The appeal: a mock defence (blame) or a mock objection (praise), from Gemini when it passes the checks, or built in. */
 export async function appealLine(c: AppealCase, names: CatalogNames | null, nameOf: (p: RecapPlayer) => string, gemini: Gemini | null, variant = 0): Promise<string> {
   const canned = cannedAppeal(c, nameOf, variant);
   if (!gemini) return canned;
-  const p = c.player;
-  const prompt = [
-    c.mode === "blame"
-      ? `A VALORANT player was blamed by their friends' Discord bot after a match. Write their mock courtroom appeal ${languageRule()}, like a dramatic lawyer with ridiculous excuses.`
-      : `A VALORANT player was praised by their friends' Discord bot after a match. Write a salty mock objection from a hater ${languageRule()}, courtroom style, that the court then rejects.`,
-    "Start with ⚖️. At most 200 characters; quote at least one of their numbers; write {name} (the literal placeholder) for them; no slurs, nothing outside the game.",
-    `${names?.agents[p.agentId] ?? "unknown agent"}, K/D/A ${p.kills}/${p.deaths}/${p.assists}, ACS ${p.acs}, ADR ${p.adr}, HS ${p.hsPercent}%, KAST ${p.kast ?? "n/a"}%.`,
-  ].join("\n");
+  const numbers = factSheet(c.recap, c.player, names).numbers;
   try {
-    const answer = (await gemini.json(prompt, { type: "OBJECT", properties: { line: { type: "STRING" } }, required: ["line"] }, { temperature: 1, what: "appeal" })) as { line?: unknown };
-    return typeof answer.line === "string" && answer.line.trim() ? answer.line.trim().replaceAll("{name}", nameOf(p)).slice(0, 260) : canned;
+    const line = await askChecked(gemini, appealPrompt(c, names, variant), { type: "OBJECT", properties: { line: { type: "STRING" } }, required: ["line"] }, "appeal", (a) => {
+      const text = (a as { line?: unknown }).line;
+      return lineOk(text, numbers) ? text : null;
+    });
+    return line ? line.trim().replaceAll("{name}", nameOf(c.player)).slice(0, 360) : canned;
   } catch (err) {
     log.warn("appeal from Gemini failed; using a built-in one", { error: err });
     return canned;
