@@ -114,12 +114,15 @@ export function recapMessage(input: RecapInput): DiscordMessage {
 
 /** The buttons under a recap (src/verdictCommands.ts answers them); the match ID rides in the custom ID. */
 export const RECAP_BUTTON = { praise: "rc:praise:", blame: "rc:blame:", coach: "rc:coach:" } as const;
+/** The legend card's button, under recaps and verdicts and in /drip (src/panel.ts answers it). */
+export const LEGEND_BUTTON = "drip:legend";
 
 export function recapButtons(matchId: string): ActionRowBuilder<MessageActionRowComponentBuilder> {
   return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
     new ButtonBuilder().setCustomId(RECAP_BUTTON.praise + matchId).setLabel("👑 Praise").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(RECAP_BUTTON.blame + matchId).setLabel("💀 Blame").setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(RECAP_BUTTON.coach + matchId).setLabel("🧠 Coach me").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(LEGEND_BUTTON).setLabel("📖 Legend").setStyle(ButtonStyle.Secondary),
   );
 }
 

@@ -25,12 +25,12 @@ test("a linked member: their account, shop and wishlist; shop, wishlist, preview
   expect(fields).toContain("**Friend#0001** · linked");
   expect(fields).toContain("<#111>");
   expect(fields).toContain("2 of 25");
-  expect(labels(base)).toEqual(["🛒 My shop", "♥ Wishlist", "▶ Preview a skin", "❓ How it works", "Recaps: off", "👥 Who gets recaps", "Unlink"]);
+  expect(labels(base)).toEqual(["🛒 My shop", "♥ Wishlist", "▶ Preview a skin", "❓ How it works", "📖 Legend", "Recaps: off", "👥 Who gets recaps", "Unlink"]);
 });
 
 test("someone not linked: a Link button and Follow my Riot ID; shop and wishlist disabled", () => {
   const v: PanelView = { ...base, account: { kind: "none", riotName: null }, wishlist: null };
-  expect(labels(v)).toEqual(["🛒 My shop", "♥ Wishlist", "▶ Preview a skin", "❓ How it works", "🔗 Link Riot account", "Follow my Riot ID", "👥 Who gets recaps"]);
+  expect(labels(v)).toEqual(["🛒 My shop", "♥ Wishlist", "▶ Preview a skin", "❓ How it works", "📖 Legend", "🔗 Link Riot account", "Follow my Riot ID", "👥 Who gets recaps"]);
   const shopButton = panelMessage(v).components[0]!.components[0]!.toJSON() as { disabled?: boolean };
   expect(shopButton.disabled).toBe(true);
 });
@@ -42,7 +42,7 @@ test("recaps on show the trigger; a follower can stop following; the owner gets 
   expect(labels(follower)).toContain("Stop following");
   expect(panelMessage(follower).embeds[0]!.fields!.find((f) => f.name === "Match recaps")!.value).toContain("following **Pal#1**");
   expect(labels({ ...base, isOwner: true, account: { kind: "owner", riotName: "Me#1" } })).toContain("Owner: remove someone's recaps…");
-  expect(labels({ ...base, recaps: false })).toEqual(["🛒 My shop", "♥ Wishlist", "▶ Preview a skin", "❓ How it works", "Unlink"]);
+  expect(labels({ ...base, recaps: false })).toEqual(["🛒 My shop", "♥ Wishlist", "▶ Preview a skin", "❓ How it works", "📖 Legend", "Unlink"]);
 });
 
 test("the wishlist view: the list, a remove menu with every entry, add and clear", () => {
@@ -181,3 +181,12 @@ test("removing wishlist entries from the menu, and unlinking only after a confir
   expect(unlink.events[0]?.options.content).toContain("Unlink your Riot account?");
   expect(JSON.stringify(unlink.events[0]?.options.components)).toContain(PANEL_IDS.unlinkYes);
 });
+
+test("📖 Legend answers with the legend card, only for the person who asked", async () => {
+  const x = setup();
+  const { i, events } = fake("button", STRANGER, PANEL_IDS.legend, { deferReply: async (o: unknown) => void events.push({ kind: "defer", options: o }) });
+  await x.panel.onInteraction(i);
+  expect(events[0]?.kind).toBe("defer");
+  expect(events[0]?.options.flags).toBeTruthy();
+  expect(events[1]?.options.files?.[0]?.name).toBe("legend.png");
+}, 60_000);

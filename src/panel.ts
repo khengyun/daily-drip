@@ -38,6 +38,8 @@ import { helpEmbed, type HelpInfo, nextReset } from "./help.ts";
 import { track } from "./inflight.ts";
 import { log } from "./log.ts";
 import { SHOP_PREVIEW_MENU, SHOP_WISH_MENU } from "./notify/discord.ts";
+import { renderLegendCard } from "./notify/recapCard.ts";
+import { LEGEND_BUTTON } from "./notify/recapMessage.ts";
 import type { RecapActions } from "./recapCommands.ts";
 import type { Roster, RosterEntry, Standing } from "./roster.ts";
 import { addEntry, MAX_ENTRIES, removeEntry } from "./wishlist.ts";
@@ -49,6 +51,7 @@ const ID = {
   wishlist: "drip:wishlist",
   preview: "drip:preview",
   help: "drip:help",
+  legend: LEGEND_BUTTON,
   helpShare: "drip:help:share",
   link: "drip:link",
   unlink: "drip:unlink",
@@ -156,6 +159,7 @@ export function panelMessage(v: PanelView): { content: string; embeds: APIEmbed[
       button(ID.wishlist, "♥ Wishlist", ButtonStyle.Secondary, !hasShop),
       button(ID.preview, "▶ Preview a skin"),
       button(ID.help, "❓ How it works"),
+      button(ID.legend, "📖 Legend"),
     ),
   ];
   const account: MessageActionRowComponentBuilder[] = [];
@@ -277,6 +281,17 @@ export function createPanel(deps: PanelDeps) {
         case ID.help:
           await i.reply({ embeds: [helpEmbed(deps.help(), { isOwner: userId === deps.commands.ownerId, shared: false, now: now() })], components: [row(button(ID.helpShare, "📣 Post it for everyone"))], flags: MessageFlags.Ephemeral });
           return;
+        case ID.legend: {
+          // The legend card: how to read the recap, blame and praise cards. Only for the person who asked.
+          await i.deferReply({ flags: MessageFlags.Ephemeral });
+          const png = await renderLegendCard().catch(() => null);
+          await i.editReply(
+            png
+              ? { embeds: [{ color: 0xcba6f7, image: { url: "attachment://legend.png" } }], files: [{ attachment: Buffer.from(png), name: "legend.png" }] }
+              : { content: "Couldn't draw the legend right now; try again in a moment." },
+          );
+          return;
+        }
         case ID.helpShare:
           await deps.announce("", [helpEmbed(deps.help(), { isOwner: false, shared: true, now: now() })]);
           await i.update({ content: "Posted in the channel.", embeds: [], components: [] });

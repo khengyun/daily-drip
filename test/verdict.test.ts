@@ -170,14 +170,14 @@ test("verdict posts carry 🎲 Another line and ⚖️ Appeal with their key, an
   const m = withVerdictButtons({ content: "body", embeds: [], allowedMentions: { parse: [] } }, key, "Your latest match together");
   expect(m.content).toBe("-# Your latest match together\nbody");
   const ids = m.components![0]!.toJSON().components.map((c) => (c as { custom_id: string }).custom_id);
-  expect(ids).toEqual([VERDICT_BUTTON.again + key, VERDICT_BUTTON.appeal + key]);
+  expect(ids).toEqual([VERDICT_BUTTON.again + key, VERDICT_BUTTON.appeal + key, "drip:legend"]);
   expect(ids.every((id) => id.length <= 100)).toBe(true);
 });
 
 test("recaps carry 👑 Praise, 💀 Blame and 🧠 Coach me for their match", () => {
   const m = recapMessage({ recap, tracked: ["me"], rr: {}, names: null });
   const ids = m.components![0]!.toJSON().components.map((c) => (c as { custom_id: string }).custom_id);
-  expect(ids).toEqual([RECAP_BUTTON.praise + "m-1", RECAP_BUTTON.blame + "m-1", RECAP_BUTTON.coach + "m-1"]);
+  expect(ids).toEqual([RECAP_BUTTON.praise + "m-1", RECAP_BUTTON.blame + "m-1", RECAP_BUTTON.coach + "m-1", "drip:legend"]);
 });
 
 test("grounding: the facts hold the verdict, place and ladder; a line with a made-up number is dropped", async () => {
@@ -284,6 +284,7 @@ test("the facts name the signature and ultimate, the money, damage taken and whe
   expect(facts).toContain("AFK rounds 1");
   expect(facts).toContain("ZERO/point (their signature) 22 times, NULL/cmd (their ultimate) 2 times");
   expect(facts).toContain("spent 2491 credits per round on average; most-held gun on pistol rounds Ghost, on eco rounds Classic, on buy rounds Vandal");
+  expect(facts).toContain("Damage taken is mostly deaths");
   expect(facts).not.toContain("KAST");
   expect(traits(r, { ...p, abilities: { ...p.abilities!, ultimate: 0 } })).toEqual(expect.arrayContaining(["afk", "noUlt"]));
 });

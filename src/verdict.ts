@@ -229,7 +229,10 @@ export function playerExtras(p: RecapPlayer, names: CatalogNames | null): string
   const e = p.economy;
   if (e) {
     const gun = (w: string | null) => (w ? (names?.weapons?.[w] ?? w) : "nothing recorded");
-    out.push(`Money: ${e.avgSpent !== null ? `spent ${e.avgSpent} credits per round on average` : "spend unknown"}; most-held gun on pistol rounds ${gun(e.pistol)}, on eco rounds ${gun(e.eco)}, on buy rounds ${gun(e.buy)}.`);
+    const buy = e.buy ? gun(e.buy) : (e.buyGuns ?? 0) > 1 ? `no favourite: a different gun almost every buy round (${e.buyGuns} guns)` : "nothing recorded";
+    out.push(
+      `Money: ${e.avgSpent !== null ? `spent ${e.avgSpent} credits per round on average` : "spend unknown"}${e.avgLoadout != null ? `, carried a loadout worth ${e.avgLoadout} on average (spent can be higher: guns bought for teammates)` : ""}; most-held gun on pistol rounds ${gun(e.pistol)}, on eco rounds ${gun(e.eco)}, on buy rounds ${buy}.`,
+    );
   }
   return out;
 }
@@ -265,6 +268,7 @@ export function factSheet(recap: MatchRecap, player: RecapPlayer, names: Catalog
     ...playerExtras(player, names),
     `Their place by ACS: #${place} of ${ladder.length} on their team (${STANDING_TEXT[standing]}), #${lobbyPlace} of ${recap.players.length} in the lobby.`,
     `Their team, by ACS: ${ladder.map((p, i) => `#${i + 1} ${agent(p)}${p.puuid === player.puuid ? " (this player)" : ""} ${n(p.acs)} ACS ${n(p.kills)}/${n(p.deaths)}/${n(p.assists)}`).join("; ")}.`,
+    "(Damage taken is mostly deaths: at most about 150 per death, so compare dealt with taken rather than reading taken alone.)",
     `Team averages: ACS ${n(avg((p) => p.acs))}, damage per round dealt ${n(avg((p) => p.adr))} and taken ${n(avg((p) => p.damageTaken))}, headshots ${n(avg((p) => p.hsPercent), "%")}.`,
   ].join("\n");
   return { text, numbers: new Set(text.match(/\d+/g) ?? []) };

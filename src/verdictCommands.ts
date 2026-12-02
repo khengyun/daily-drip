@@ -22,7 +22,7 @@ import {
   type StringSelectMenuInteraction,
 } from "discord.js";
 import type { CatalogNames } from "./catalog.ts";
-import { coachText, RECAP_BUTTON, type RecapInput } from "./notify/recapMessage.ts";
+import { coachText, LEGEND_BUTTON, RECAP_BUTTON, type RecapInput } from "./notify/recapMessage.ts";
 import { track } from "./inflight.ts";
 import { log, redact } from "./log.ts";
 import type { DiscordMessage } from "./notify/discord.ts";
@@ -102,6 +102,7 @@ export function withVerdictButtons(message: DiscordMessage, key: string, header:
       new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
         new ButtonBuilder().setCustomId(VERDICT_BUTTON.again + key).setLabel("🎲 Another line").setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId(VERDICT_BUTTON.appeal + key).setLabel("⚖️ Appeal").setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(LEGEND_BUTTON).setLabel("📖 Legend").setStyle(ButtonStyle.Secondary),
       ),
     ],
   };

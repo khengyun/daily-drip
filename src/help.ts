@@ -45,7 +45,7 @@ export function helpEmbed(info: HelpInfo, opts: { isOwner: boolean; shared: bool
       name: "Match recaps",
       value: [
         `With recaps on, a recap card goes in <#${info.recapChannelId}> after each of your matches, with a coach's tip.`,
-        "Under each recap: **👑 Praise** · **💀 Blame** someone from that match · **🧠 Coach me**.",
+        "Under each recap: **👑 Praise** · **💀 Blame** someone from that match · **🧠 Coach me** · **📖 Legend** (what every column and chip means).",
         "`/recap player: match:` · a recap of anyone's recent match: pick the player, then the match from their list.",
       ].join("\n"),
     });

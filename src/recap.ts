@@ -34,7 +34,16 @@ export interface RecapPlayer {
   /** Rounds the game marked them AFK. */
   afkRounds?: number;
   /** Money: average spent per round, and the gun they held most on pistol, eco and buy rounds (a name, or Riot's weapon UUID). */
-  economy?: { avgSpent: number | null; pistol: string | null; eco: string | null; buy: string | null } | null;
+  economy?: {
+    avgSpent: number | null;
+    /** What they carried (gun, armour, abilities): spent can be higher (guns bought for teammates). */
+    avgLoadout?: number | null;
+    pistol: string | null;
+    eco: string | null;
+    buy: string | null;
+    /** How many different guns they held on buy rounds; `buy` is null when none was held twice. */
+    buyGuns?: number;
+  } | null;
   // From the round-by-round kills (both sources have them; absent when a source sent none):
   /** KAST %: rounds with a kill, assist, survival or trade (killer killed within 5 s), rounded. */
   kast?: number | null;
@@ -165,17 +174,26 @@ export function pistolRounds(queue: string): number[] {
 export function economyOf(buys: RoundBuy[], queue: string, avgSpent: number | null = null): RecapPlayer["economy"] {
   if (buys.length === 0 && avgSpent === null) return null;
   const pistols = pistolRounds(queue);
+  const counts = (rounds: RoundBuy[]) => {
+    const c = new Map<string, number>();
+    for (const r of rounds) if (r.weapon) c.set(r.weapon, (c.get(r.weapon) ?? 0) + 1);
+    return [...c.entries()].sort((a, b) => b[1] - a[1]);
+  };
+  // The most-held gun; with more than one gun and none held more often than the rest, there's no favourite.
   const favourite = (rounds: RoundBuy[]) => {
-    const counts = new Map<string, number>();
-    for (const r of rounds) if (r.weapon) counts.set(r.weapon, (counts.get(r.weapon) ?? 0) + 1);
-    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    const c = counts(rounds);
+    const [first, second] = c;
+    return first && !(second && second[1] === first[1]) ? first[0] : null;
   };
   const spentRounds = buys.filter((b) => typeof b.spent === "number");
+  const buyRounds = buys.filter((b) => !pistols.includes(b.round) && b.loadout >= ECO_LOADOUT);
   return {
     avgSpent: avgSpent ?? (spentRounds.length ? Math.round(spentRounds.reduce((a, b) => a + (b.spent ?? 0), 0) / spentRounds.length) : null),
+    avgLoadout: buys.length ? Math.round(buys.reduce((a, b) => a + b.loadout, 0) / buys.length) : null,
     pistol: favourite(buys.filter((b) => pistols.includes(b.round))),
     eco: favourite(buys.filter((b) => !pistols.includes(b.round) && b.loadout < ECO_LOADOUT)),
-    buy: favourite(buys.filter((b) => !pistols.includes(b.round) && b.loadout >= ECO_LOADOUT)),
+    buy: favourite(buyRounds),
+    buyGuns: counts(buyRounds).length,
   };
 }
 

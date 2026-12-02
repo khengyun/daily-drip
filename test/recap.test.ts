@@ -90,7 +90,7 @@ test("ability casts, AFK rounds and money from Riot's match data; guns by pistol
   expect(a.abilities).toEqual({ grenade: 4, ability1: 7, ability2: 12, ultimate: 3 });
   expect(a.afkRounds).toBe(2);
   // Spent 1000..2300 over 14 rounds: 1650 on average. Weapons are kept as Riot's lowercase UUIDs.
-  expect(a.economy).toEqual({ avgSpent: 1650, pistol: "ghost", eco: "sheriff", buy: "vandal" });
+  expect(a.economy).toMatchObject({ avgSpent: 1650, pistol: "ghost", eco: "sheriff", buy: "vandal", buyGuns: 1 });
 });
 
 test("pistol rounds are the first of each half: 12-round halves, 4 in swiftplay", () => {
@@ -98,7 +98,10 @@ test("pistol rounds are the first of each half: 12-round halves, 4 in swiftplay"
   expect(pistolRounds("swiftplay")).toEqual([0, 4]);
   expect(pistolRounds("deathmatch")).toEqual([0]);
   expect(economyOf([], "competitive")).toBeNull();
-  expect(economyOf([{ round: 0, loadout: 800, weapon: "Classic" }], "competitive", 2491)).toEqual({ avgSpent: 2491, pistol: "Classic", eco: null, buy: null });
+  expect(economyOf([{ round: 0, loadout: 800, weapon: "Classic" }], "competitive", 2491)).toEqual({ avgSpent: 2491, avgLoadout: 800, pistol: "Classic", eco: null, buy: null, buyGuns: 0 });
+  // The real Breeze swiftplay match: a different gun every buy round is no favourite, not "the first one".
+  const breeze = [[700, "Classic"], [2650, "Marshal"], [2500, "Sheriff"], [5400, "Phantom"], [700, "Classic"], [1150, "Marshal"], [4100, "Outlaw"], [3950, "Guardian"], [4700, "Operator"]].map(([loadout, weapon], round) => ({ round, loadout: loadout as number, weapon: weapon as string }));
+  expect(economyOf(breeze, "swiftplay", 4428)).toEqual({ avgSpent: 4428, avgLoadout: 2872, pistol: "Classic", eco: "Marshal", buy: null, buyGuns: 6 });
 });
 
 test("no damage entries: HS% unknown, ADR 0; no stats at all: K/D/A and ACS unknown", () => {

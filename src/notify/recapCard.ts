@@ -349,7 +349,7 @@ export function cardTree(input: CardInput): Node {
           overline(label, T.ink),
           el("div", { ...mono, fontSize: 16, fontWeight: 600, color: team?.won ? T.success : T.inkMuted }, team ? `${team.roundsWon} ${POINTS_QUEUES.has(recap.queue) ? "points" : "rounds"}` : ""),
         ),
-        head(COL.kda, "K/D/A"), head(COL.acs, "ACS"), head(COL.adr, "ADR"), head(COL.taken, "TAKEN"), head(COL.hsbl, "HS/B/L %"),
+        head(COL.kda, "K/D/A"), head(COL.acs, "ACS"), head(COL.adr, "ADR"), head(COL.taken, "TAKEN"), head(COL.hsbl, "HITS H/B/L %"),
         head(COL.fkfd, "FK·FD"), head(COL.k4, "4K"), head(COL.ace, "ACE"), head(RR_WIDTH, tracked.length ? "RR" : ""),
       ),
       ...teamByAcs(recap, teamId).map(row),
@@ -361,7 +361,7 @@ export function cardTree(input: CardInput): Node {
     { justifyContent: "space-between", marginTop: 4 },
     overline(`daily-drip · match ${recap.matchId.slice(0, 8)}${input.late ? " · late" : ""}`, T.lineStrong),
     el("div", { alignItems: "center", gap: 18 },
-      overline("FK·FD first kills · first deaths", T.lineStrong),
+      overline("📖 Legend: the button below", T.lineStrong),
       el("div", { alignItems: "center", gap: 8 }, el("div", { width: 10, height: 10, borderRadius: 9999, backgroundColor: T.spark }), overline("top ACS", T.lineStrong)),
     ),
   );
@@ -447,7 +447,14 @@ export function extras(p: RecapPlayer, names: CatalogNames | null): Node[] {
   const e = p.economy;
   if (e) {
     const gun = (w: string | null) => (w ? (names?.weapons?.[w] ?? w) : "—");
-    const parts = [e.avgSpent !== null ? `Spends ${credits(e.avgSpent)}/round` : null, `Pistol ${gun(e.pistol)}`, `Eco ${gun(e.eco)}`, `Buy ${gun(e.buy)}`].filter(Boolean);
+    const buy = e.buy ? gun(e.buy) : (e.buyGuns ?? 0) > 1 ? `mixed (${e.buyGuns} guns)` : "—";
+    const parts = [
+      e.avgSpent !== null ? `Spends ${credits(e.avgSpent)}/round` : null,
+      e.avgLoadout != null ? `carries ${credits(e.avgLoadout)}` : null,
+      `Pistol ${gun(e.pistol)}`,
+      `Eco ${gun(e.eco)}`,
+      `Buy ${buy}`,
+    ].filter(Boolean);
     out.push(el("div", { ...mono, fontSize: 16, color: T.inkMuted }, parts.join("  ·  ")));
   }
   return out;
@@ -512,7 +519,7 @@ export function verdictTree(input: VerdictCardInput): Node {
         stat("K/D/A", x.p.kills === null ? "—" : `${x.p.kills}/${x.p.deaths}/${x.p.assists}`),
         stat("ADR", String(x.p.adr ?? "—")),
         stat("Taken", String(x.p.damageTaken ?? "—")),
-        stat("HS/B/L %", x.p.hsPercent === null ? "—" : `${x.p.hsPercent}/${x.p.bodyPercent ?? "—"}/${x.p.legPercent ?? "—"}`),
+        stat("Head/body/legs %", x.p.hsPercent === null ? "—" : `${x.p.hsPercent}/${x.p.bodyPercent ?? "—"}/${x.p.legPercent ?? "—"}`),
       ),
       ...extras(x.p, names),
       x.caption ? el("div", { ...sans, fontSize: 24, lineHeight: 1.35, color: T.ink }, `“${x.caption}”`) : null,
@@ -602,7 +609,7 @@ export function judgementTree(input: JudgementCardInput): Node {
       stat("K/D/A", p.kills === null ? "—" : `${p.kills}/${p.deaths}/${p.assists}`),
       stat("ADR", String(p.adr ?? "—")),
       stat("Taken", String(p.damageTaken ?? "—")),
-      stat("HS/B/L %", p.hsPercent === null ? "—" : `${p.hsPercent}/${p.bodyPercent ?? "—"}/${p.legPercent ?? "—"}`),
+      stat("Head/body/legs %", p.hsPercent === null ? "—" : `${p.hsPercent}/${p.bodyPercent ?? "—"}/${p.legPercent ?? "—"}`),
     ),
     ...extras(p, names),
     el("div", { ...sans, fontSize: 24, lineHeight: 1.35, color: T.ink }, `“${input.line}”`),
@@ -657,4 +664,81 @@ export async function renderJudgementCard(input: JudgementCardInput): Promise<Ui
   const svg0 = await satori(judgementTree(input) as never, { width: VERDICT_WIDTH, fonts: loadedFonts, loadAdditionalAsset: loadGlyphs() as never });
   const height = Number(svg0.match(/height="(\d+(?:\.\d+)?)"/)?.[1] ?? 700);
   return new Resvg(compose(svg0, VERDICT_WIDTH, height, input.art?.map ?? null), { background: T.ground }).render().asPng();
+}
+
+// ---------- the legend card: how to read the others ----------
+
+const LEGEND_WIDTH = 1200;
+
+/** Every column, mark, chip and label on the recap, blame and praise cards, with what it means. */
+export function legendTree(): Node {
+  const inner = LEGEND_WIDTH - 2 * PAD;
+  const colWidth = (inner - 24) / 2 - 2 * 24 - 2;
+  const tag = (node: Node) => el("div", { width: 210, justifyContent: "flex-start" }, node);
+  const word = (text: string, color: string = T.ink) => el("div", { ...mono, fontSize: 19, fontWeight: 600, color }, text);
+  const chip = (text: string, color: string = T.ink) => el("div", { ...sans, fontSize: 16, color, padding: "3px 10px", borderRadius: 9999, backgroundColor: T.glassFill, border: `1px solid ${T.glassEdge}` }, text);
+  const row = (left: Node, meaning: string) =>
+    el("div", { alignItems: "center", gap: 14, padding: "6px 0" }, tag(left), el("div", { ...sans, fontSize: 17, lineHeight: 1.3, color: T.inkMuted, width: colWidth - 224 }, meaning));
+  const section = (title: string, ...rows: Node[]) =>
+    el("div", { flexDirection: "column", gap: 2, padding: 24, borderRadius: 26, backgroundColor: T.glassFillStrong, border: `1px solid ${T.glassEdge}`, width: colWidth }, el("div", { marginBottom: 6 }, overline(title, T.ink)), ...rows);
+
+  const table = section(
+    "The recap table",
+    row(word("K/D/A"), "Kills / deaths / assists."),
+    row(word("ACS"), "Average combat score: damage, kills and multi-kills, per round."),
+    row(word("ADR"), "Damage dealt per round."),
+    row(word("TAKEN"), "Damage taken per round. Mostly deaths: up to about 150 each, so compare it with ADR."),
+    row(word("HITS H/B/L %"), "Where your hits landed: head / body / legs."),
+    row(word("FK·FD"), "Rounds where you got the first kill · died first."),
+    row(word("4K   ACE"), "Rounds with 4 kills · with all 5 enemies (an ace)."),
+    row(word("+18 RR", T.success), "Rank rating won or lost (competitive), and your rank after."),
+    row(el("div", { width: 60, height: 26, borderRadius: 8, backgroundColor: "#cba6f71a", borderLeft: `4px solid ${T.accent}` }), "People on the bot (linked, or following their Riot ID)."),
+    row(el("div", { width: 12, height: 12, borderRadius: 9999, backgroundColor: T.spark }), "The match's top ACS."),
+  );
+  const cards = section(
+    "Blame and praise",
+    row(word("👑 TOP FRAG", T.halo1), "First on the team by ACS."),
+    row(word("😐 MID", T.accent), "Neither first nor last."),
+    row(word("💀 BOTTOM FRAG", T.danger), "Last on the team by ACS."),
+    row(chip("Healing Orb ×9"), "The agent's signature ability (E): times used."),
+    row(chip("Resurrection ×0", T.danger), "Their ultimate (X): times used; red when never."),
+    row(chip("Ace ×1", T.halo1), "Aces in the match."),
+    row(chip("AFK 2 rounds", T.danger), "Rounds the game marked them AFK."),
+    row(word("Spends · carries", T.inkMuted), "Credits spent a round (guns bought for teammates count) · the loadout they held."),
+    row(word("Pistol Eco Buy", T.inkMuted), "Most-held gun on pistol rounds, eco rounds (loadout under 2,500) and buy rounds; mixed = no favourite."),
+  );
+  const buttons = el(
+    "div",
+    { gap: 28, flexWrap: "wrap" },
+    ...["👑 Praise · 💀 Blame: pick who, posted for everyone", "🧠 Coach me: a tip, only for you", "🎲 Another line · ⚖️ Appeal: under a verdict"].map((t) => el("div", { ...sans, fontSize: 17, color: T.inkMuted }, t)),
+  );
+  return el(
+    "div",
+    {
+      width: inner,
+      flexDirection: "column",
+      gap: 22,
+      padding: PAD,
+      backgroundImage: [`radial-gradient(circle at 8% 0%, ${T.halo1}44 0%, transparent 36%)`, `radial-gradient(circle at 34% 4%, ${T.halo2}33 0%, transparent 32%)`, `radial-gradient(circle at 100% 100%, ${T.spark}1f 0%, transparent 38%)`].join(", "),
+    },
+    el("div", { flexDirection: "column", gap: 4 }, overline("daily-drip", T.ink), el("div", { fontFamily: "Bricolage", fontWeight: 800, fontSize: 46, color: T.ink, letterSpacing: -1 }, "How to read the cards")),
+    el("div", { gap: 24, alignItems: "flex-start" }, table, cards),
+    buttons,
+  );
+}
+
+let legendPng: Promise<Uint8Array> | null = null;
+
+/** The legend card, drawn once per process (it never changes). */
+export function renderLegendCard(): Promise<Uint8Array> {
+  legendPng ??= (async () => {
+    const [loadedFonts] = await Promise.all([fonts(), wasm()]);
+    const svg0 = await satori(legendTree() as never, { width: LEGEND_WIDTH, fonts: loadedFonts, loadAdditionalAsset: loadGlyphs() as never });
+    const height = Number(svg0.match(/height="(\d+(?:\.\d+)?)"/)?.[1] ?? 900);
+    return new Resvg(compose(svg0, LEGEND_WIDTH, height, null), { background: T.ground }).render().asPng();
+  })().catch((err: unknown) => {
+    legendPng = null;
+    throw err;
+  });
+  return legendPng;
 }

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { CatalogNames } from "../src/catalog.ts";
-import { cardTree, emojiCode, extras, loadArt, loadGlyphs, renderRecapCard } from "../src/notify/recapCard.ts";
+import { cardTree, emojiCode, extras, legendTree, loadArt, loadGlyphs, renderRecapCard } from "../src/notify/recapCard.ts";
 import type { MatchRecap, RecapPlayer } from "../src/recap.ts";
 
 const JETT = "add6443a-41bd-e414-f6ad-e58d267f4e95";
@@ -29,7 +29,7 @@ const text = (node: unknown): string => {
 
 test("the card shows the result, map, tracked player by their Riot name, both boards; never an ID fragment", () => {
   const all = text(cardTree({ recap, tracked: ["me"], rr: { me: { matchId: recap.matchId, earned: 21, after: 45, tierAfter: 13, tierBefore: 13 } }, names, riotNames: { me: "Tyler#0001" } }));
-  for (const want of ["VICTORY", "13–9", "Ascent", "Tyler", "#0001", "+21 RR", "Gold 2 · 45", "Your team", "Enemy team", "TAKEN", "HS/B/L %", "FK·FD", "ACE"]) expect(all).toContain(want);
+  for (const want of ["VICTORY", "13–9", "Ascent", "Tyler", "#0001", "+21 RR", "Gold 2 · 45", "Your team", "Enemy team", "TAKEN", "HITS H/B/L %", "Legend", "FK·FD", "ACE"]) expect(all).toContain(want);
   expect(all).not.toContain("KAST");
   expect(all).not.toContain("b2");
 });
@@ -84,10 +84,15 @@ test("blame and praise cards show the signature and ultimate by name, aces, AFK 
   const p: RecapPlayer = {
     ...player("me", "Blue", 268), aces: 1, afkRounds: 2,
     abilities: { grenade: 1, ability1: 2, ability2: 9, ultimate: 0 },
-    economy: { avgSpent: 2617, pistol: "ghost-uuid", eco: "Classic", buy: "Guardian" },
+    economy: { avgSpent: 2617, avgLoadout: 2100, pistol: "ghost-uuid", eco: "Classic", buy: null, buyGuns: 6 },
   };
   const withAbilities: CatalogNames = { ...names, abilities: { [JETT]: { ability2: "Tailwind", ultimate: "Blade Storm" } }, weapons: { "ghost-uuid": "Ghost" } };
   const all = extras(p, withAbilities).map(text).join(" ");
-  for (const want of ["Tailwind ×9", "Blade Storm ×0", "Ace ×1", "AFK 2 rounds", "Spends 2,617/round", "Pistol Ghost", "Eco Classic", "Buy Guardian"]) expect(all).toContain(want);
+  for (const want of ["Tailwind ×9", "Blade Storm ×0", "Ace ×1", "AFK 2 rounds", "Spends 2,617/round", "carries 2,100", "Pistol Ghost", "Eco Classic", "Buy mixed (6 guns)"]) expect(all).toContain(want);
   expect(extras(player("x", "Blue", 100), names)).toEqual([]);
+});
+
+test("the legend explains every column, mark, chip and label", () => {
+  const all = text(legendTree());
+  for (const want of ["K/D/A", "ACS", "ADR", "TAKEN", "HITS H/B/L %", "FK·FD", "4K", "ACE", "RR", "People on the bot", "top ACS", "TOP FRAG", "MID", "BOTTOM FRAG", "signature ability", "ultimate", "AFK", "Spends", "Pistol Eco Buy", "Coach me", "Appeal"]) expect(all).toContain(want);
 });
