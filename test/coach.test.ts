@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { CatalogNames } from "../src/catalog.ts";
-import { coachPrompt, createCoach, FALLBACK_GEMINI_MODEL } from "../src/coach.ts";
+import { coachPrompt, createCoach, DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL } from "../src/coach.ts";
 import type { MatchRecap, RecapPlayer } from "../src/recap.ts";
 
 const names: CatalogNames = { maps: { "/Game/Maps/Ascent/Ascent": "Ascent" }, agents: { jett: "Jett" }, ranks: {} };
@@ -42,14 +42,23 @@ test("tips map back by label, only for coached players, are cached per match, an
   expect(schema.items.properties.player.enum).toEqual(["P1"]);
 });
 
-test("busy answers retry, then fall back to the other model; a hard failure gives no tips", async () => {
+test("a busy answer or a timeout moves on to the fallback model; a hard failure gives no tips", async () => {
   const models: string[] = [];
   const busy = (async (url: string) => {
     models.push(url.split("/models/")[1]!.split(":")[0]!);
-    return models.length < 3 ? new Response("{}", { status: 503 }) : answer([{ player: "P1", tip: "ok" }]);
+    return models.length < 2 ? new Response("{}", { status: 503 }) : answer([{ player: "P1", tip: "ok" }]);
   }) as unknown as typeof fetch;
   expect(await createCoach({ key: "k".repeat(39), fetch: busy, retryDelayMs: 0 }).tips(recap, ["me"], names)).toEqual({ me: "ok" });
-  expect(models).toEqual(["gemini-flash-latest", "gemini-flash-latest", FALLBACK_GEMINI_MODEL]);
+  expect(models).toEqual([DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL]);
+
+  const tried: string[] = [];
+  const slow = (async (url: string) => {
+    tried.push(url.split("/models/")[1]!.split(":")[0]!);
+    if (tried.length === 1) throw new DOMException("The operation timed out.", "TimeoutError");
+    return answer([{ player: "P1", tip: "after a timeout" }]);
+  }) as unknown as typeof fetch;
+  expect(await createCoach({ key: "k".repeat(39), fetch: slow, retryDelayMs: 0 }).tips(recap, ["me"], names)).toEqual({ me: "after a timeout" });
+  expect(tried).toEqual([DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL]);
 
   const down = (async () => new Response("{}", { status: 400 })) as unknown as typeof fetch;
   expect(await createCoach({ key: "k".repeat(39), fetch: down, retryDelayMs: 0 }).tips(recap, ["me"], names)).toEqual({});

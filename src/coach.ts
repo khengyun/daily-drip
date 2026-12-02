@@ -9,9 +9,10 @@ import { addSecret, log } from "./log.ts";
 import { type MatchRecap, type RecapPlayer, teamResult } from "./recap.ts";
 import { queueName } from "./notify/recapMessage.ts";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-flash-latest";
-/** Tried when the chosen model is overloaded (503) or rate limited. */
-export const FALLBACK_GEMINI_MODEL = "gemini-2.5-flash";
+// gemini-flash-latest answered 503 ("high demand") every time on 2026-12-02; 2.5 Flash took under 1 s.
+export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+/** Tried when the chosen model is busy (429, 5xx) or doesn't answer in time. */
+export const FALLBACK_GEMINI_MODEL = "gemini-flash-lite-latest";
 const TIP_MAX = 280;
 
 export interface CoachDeps {
@@ -90,7 +91,7 @@ export function createCoach(deps: CoachDeps): Coach {
           },
         },
       }),
-      signal: AbortSignal.timeout(deps.timeoutMs ?? 15_000),
+      signal: AbortSignal.timeout(deps.timeoutMs ?? 20_000),
     });
   }
 
@@ -98,15 +99,24 @@ export function createCoach(deps: CoachDeps): Coach {
     const { prompt, labels } = coachPrompt(recap, tracked, names);
     const coached = tracked.flatMap((puuid) => labels.get(puuid) ?? []);
     if (coached.length === 0) return {};
-    // Busy answers (429, 5xx) get one more try on the same model, then one on the fallback.
-    const attempts = [model, model, ...(model === FALLBACK_GEMINI_MODEL ? [] : [FALLBACK_GEMINI_MODEL])];
+    // A busy answer (429, 5xx), a timeout or a network error moves on: the model once more, then the
+    // fallback. Anything else (a bad key, a bad request) stops.
+    const attempts = [model, ...(model === FALLBACK_GEMINI_MODEL ? [model] : [FALLBACK_GEMINI_MODEL])];
     let res: Response | null = null;
+    let failure = "";
     for (const [i, m] of attempts.entries()) {
-      if (i > 0) await new Promise((r) => setTimeout(r, deps.retryDelayMs ?? 1500));
-      res = await generate(m, prompt, coached);
+      if (i > 0) await new Promise((r) => setTimeout(r, deps.retryDelayMs ?? 1000));
+      try {
+        res = await generate(m, prompt, coached);
+      } catch (err) {
+        res = null;
+        failure = `${m}: ${err instanceof Error ? err.name : "error"}`;
+        continue;
+      }
+      failure = `${m}: ${res.status}`;
       if (res.ok || (res.status !== 429 && res.status < 500)) break;
     }
-    if (!res?.ok) throw new Error(`Gemini returned ${res?.status}`);
+    if (!res?.ok) throw new Error(`Gemini failed (${failure})`);
     const body = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
     const text = body.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
     const answers = JSON.parse(text) as unknown;
