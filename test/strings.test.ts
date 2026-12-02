@@ -28,3 +28,20 @@ test("placeholders are filled; unknown ones are left alone", () => {
   expect(fill(S().matchBack, { who: "Me", n: 2 })).toBe("Me's match 2 back");
   expect(fill("{who} {x}", { who: "Me" })).toBe("Me {x}");
 });
+
+test("the panel, the shop post and the how-to take the owner's words too", async () => {
+  const { panelMessage } = await import("../src/panel.ts");
+  const { shopMessage } = await import("../src/notify/discord.ts");
+  const { helpEmbed } = await import("../src/help.ts");
+  try {
+    setStrings({ btnShop: "🛒 Mein Shop", riotAccount: "Riot-Konto", shopOf: "{who}s **Tagesshop**{riotId} · {countdown}", resetsIn: "neu {time}", helpTitle: "So geht's" });
+    const panel = panelMessage({ isOwner: false, linking: true, recaps: false, canFollow: false, account: { kind: "member", riotName: "X#1" }, recap: null, wishlist: 0, shopChannelId: "1", recapChannelId: "1", now: 0 });
+    expect(panel.embeds[0]!.fields![0]!.name).toBe("Riot-Konto");
+    expect((panel.components[0]!.components[0]!.toJSON() as { label: string }).label).toBe("🛒 Mein Shop");
+    const shop = shopMessage({ fetchedAt: "", expiresAt: "2026-12-03T00:00:00.000Z", hash: "", offers: [] }, { userId: "9", ping: false, riotName: null });
+    expect(shop.content).toBe("<@9>s **Tagesshop** · neu <t:1796256000:R>");
+    expect(helpEmbed({ linking: true, recaps: true, shopChannelId: "1", recapChannelId: "2" }, { isOwner: false, shared: false, now: 0 }).title).toBe("So geht's");
+  } finally {
+    setStrings(null);
+  }
+});

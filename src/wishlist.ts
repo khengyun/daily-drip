@@ -2,6 +2,7 @@
 // Entries are skin names or parts of one, matched case-insensitively: "Reaver" matches every
 // Reaver skin. A skin-level UUID also works. An existing config/wishlist.json is imported once.
 
+import { fill, S } from "./strings.ts";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { log } from "./log.ts";
@@ -55,18 +56,18 @@ export type WishlistChange = { ok: true; entries: string[]; entry: string } | { 
 
 export function addEntry(entries: string[], raw: string): WishlistChange {
   const entry = cleanEntry(raw);
-  if (entry.length < 2) return { ok: false, reason: "That is too short: use at least 2 characters, or it would match almost every skin." };
-  if (entry.length > MAX_ENTRY_LENGTH) return { ok: false, reason: `That is too long: ${MAX_ENTRY_LENGTH} characters at most.` };
+  if (entry.length < 2) return { ok: false, reason: S().entryTooShort };
+  if (entry.length > MAX_ENTRY_LENGTH) return { ok: false, reason: fill(S().entryTooLong, { max: MAX_ENTRY_LENGTH }) };
   const existing = entries.find((e) => e.toLowerCase() === entry.toLowerCase());
-  if (existing) return { ok: false, reason: `**${existing}** is already on your wishlist.` };
-  if (entries.length >= MAX_ENTRIES) return { ok: false, reason: `Your wishlist is full (${MAX_ENTRIES} entries). Remove one first.` };
+  if (existing) return { ok: false, reason: fill(S().entryExists, { entry: existing }) };
+  if (entries.length >= MAX_ENTRIES) return { ok: false, reason: fill(S().wishlistFull, { max: MAX_ENTRIES }) };
   return { ok: true, entries: [...entries, entry], entry };
 }
 
 export function removeEntry(entries: string[], raw: string): WishlistChange {
   const wanted = cleanEntry(raw).toLowerCase();
   const existing = entries.find((e) => e.toLowerCase() === wanted);
-  if (!existing) return { ok: false, reason: `**${cleanEntry(raw)}** is not on your wishlist.` };
+  if (!existing) return { ok: false, reason: fill(S().entryMissing, { entry: cleanEntry(raw) }) };
   return { ok: true, entries: entries.filter((e) => e !== existing), entry: existing };
 }
 

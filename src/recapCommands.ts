@@ -14,7 +14,7 @@ import { type RecapInput, recapMessage, withCard } from "./notify/recapMessage.t
 import type { MatchPicker } from "./matchPicker.ts";
 import { findMatch, type LookupDeps, MAX_MATCH_NUMBER, parseMatchPick, type Person, playerChoices, resolvePlayer } from "./recapLookup.ts";
 import * as roster from "./roster.ts";
-import { fill, S } from "./strings.ts";
+import { DEFAULT_STRINGS, fill, S } from "./strings.ts";
 
 export const JOIN_YES = "recap:join:yes";
 export const JOIN_NO = "recap:join:no";
@@ -67,8 +67,7 @@ export interface RecapCommandDeps {
   now?: () => number;
 }
 
-export const JOIN_EXPLAINER =
-  "**Before you join:** after each of your competitive, unrated and swiftplay matches, the bot posts a recap **in this server's channel**, for everyone to see: your result, agent, K/D/A, ACS, HS%, ADR and RR change, and the match scoreboard. It reads your public match data through HenrikDev; it never signs in as you. **Stop following** in `/drip` stops it and deletes your entry.";
+export const JOIN_EXPLAINER = DEFAULT_STRINGS.followExplainer;
 
 type Reply = { content: string; flags?: number; components?: (ActionRowBuilder<ButtonBuilder> | ActionRowBuilder<MessageActionRowComponentBuilder>)[]; embeds?: APIEmbed[]; allowedMentions?: { parse: [] } | { users: string[] }; files?: { attachment: Buffer; name: string }[] };
 
@@ -102,52 +101,52 @@ export function createRecapCommands(deps: RecapCommandDeps) {
   async function on(userId: string): Promise<string> {
     const result = roster.turnOn(deps.roster(), userId, deps.standing(userId), deps.riotNameOf(userId), new Date(now()));
     if (result.ok) await deps.save();
-    return result.ok ? "Recaps are on: after your matches, a recap card goes in the channel." : result.reason;
+    return result.ok ? S().recapsOnDone : result.reason;
   }
 
   async function off(userId: string): Promise<string> {
     const result = roster.turnOff(deps.roster(), userId);
     if (result.ok) await deps.save();
-    return result.ok ? "Recaps are off for you; you stay on the list, so turning them on again is one click." : result.reason;
+    return result.ok ? S().recapsOffDone : result.reason;
   }
 
   /** A followed person stops following their Riot ID; the entry is deleted. */
   async function leave(userId: string): Promise<string> {
     const result = roster.leave(deps.roster(), userId);
     if (result.ok) await deps.save();
-    return result.ok ? "Done: your Riot ID is no longer followed, and the bot deleted your entry." : result.reason;
+    return result.ok ? S().leaveDone : result.reason;
   }
 
   async function trigger(userId: string, mode: "presence" | "poll"): Promise<string> {
     const result = roster.setTrigger(deps.roster(), userId, mode);
     if (result.ok) await deps.save();
-    return result.ok ? (mode === "poll" ? "The bot now checks for your matches every 20 minutes." : "The bot now checks for matches while Discord shows you playing VALORANT.") : result.reason;
+    return result.ok ? (mode === "poll" ? S().triggerPollDone : S().triggerPresenceDone) : result.reason;
   }
 
   /** Who gets recaps. */
   function list(): string {
     const entries = Object.values(deps.roster()).sort((a, b) => a.addedAt.localeCompare(b.addedAt));
     const lines = entries.map((e) => `- <@${e.discordUserId}> ${escapeMarkdown(nameOf(e))} · ${e.tier}${e.enabled ? "" : " · off"}${e.trigger === "poll" ? " · polled" : ""}`);
-    return lines.length ? `**Match recaps** (${lines.length})\n${lines.join("\n")}` : "Nobody gets match recaps yet.";
+    return lines.length ? `${fill(S().listHeader, { n: lines.length })}\n${lines.join("\n")}` : S().listEmpty;
   }
 
   /** Owner only: remove someone's recaps. */
   async function remove(callerId: string, targetId: string): Promise<string> {
-    if (callerId !== deps.ownerId) return "Only the bot's owner can remove someone's recaps.";
+    if (callerId !== deps.ownerId) return S().removeOwnerOnly;
     const result = roster.remove(deps.roster(), targetId);
     if (result.ok) await deps.save();
-    return result.ok ? (result.value.deleted ? "Removed: their followed Riot ID is deleted." : "Their recaps are switched off; they can turn them back on.") : result.reason;
+    return result.ok ? (result.value.deleted ? S().removeDeleted : S().removeOff) : result.reason;
   }
 
   /** Someone who isn't linked asks to follow their Riot ID: the explanation and a Confirm button, privately. */
   async function startFollow(i: Answerable, riotId: string): Promise<void> {
     const id = i.user.id;
     if (!deps.henrik) {
-      await i.reply(priv("Following a Riot ID isn't set up on this bot."));
+      await i.reply(priv(S().followOff));
       return;
     }
     if (deps.standing(id).kind !== "none") {
-      await i.reply(priv("Your Riot account is linked to the bot; turn recaps on in `/drip` instead."));
+      await i.reply(priv(S().followLinked));
       return;
     }
     await i.deferReply({ flags: MessageFlags.Ephemeral });
@@ -155,19 +154,19 @@ export function createRecapCommands(deps: RecapCommandDeps) {
     try {
       account = await deps.henrik.account(riotId);
     } catch (err) {
-      await i.editReply(priv(redact(`Couldn't look that Riot ID up right now: ${err instanceof Error ? err.message : String(err)}. Try again later.`)));
+      await i.editReply(priv(redact(fill(S().followLookupFailed, { error: err instanceof Error ? err.message : String(err) }))));
       return;
     }
     if (!account) {
-      await i.editReply(priv("No Riot account has that ID. Check the name and the tag after #."));
+      await i.editReply(priv(S().followNoAccount));
       return;
     }
     pending.set(id, { account, at: now() });
     const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder().setCustomId(JOIN_YES).setStyle(ButtonStyle.Success).setLabel(`Yes, follow ${account.name}#${account.tag}`.slice(0, 80)),
-      new ButtonBuilder().setCustomId(JOIN_NO).setStyle(ButtonStyle.Secondary).setLabel("Cancel"),
+      new ButtonBuilder().setCustomId(JOIN_YES).setStyle(ButtonStyle.Success).setLabel(fill(S().followYes, { name: `${account.name}#${account.tag}` }).slice(0, 80)),
+      new ButtonBuilder().setCustomId(JOIN_NO).setStyle(ButtonStyle.Secondary).setLabel(S().btnCancel),
     );
-    await i.editReply({ ...priv(JOIN_EXPLAINER), components: [row] });
+    await i.editReply({ ...priv(S().followExplainer), components: [row] });
   }
 
   /** /recap player: match: a recap card of anyone's recent match, public, pinging nobody. */
@@ -211,8 +210,8 @@ export function createRecapCommands(deps: RecapCommandDeps) {
       log.warn("/recap failed", { error: err });
       const content =
         err instanceof LoginDeadError
-          ? "Their Riot sign-in has run out, so the bot can't read their matches. They can link again in `/drip`."
-          : redact(`Couldn't fetch that match: ${err instanceof Error ? err.message : String(err)}`);
+          ? S().signInDead
+          : redact(fill(S().fetchMatchFailed, { error: err instanceof Error ? err.message : String(err) }));
       await i.editReply({ content, allowedMentions: { parse: [] } });
     }
   }
@@ -226,11 +225,11 @@ export function createRecapCommands(deps: RecapCommandDeps) {
     const waiting = pending.get(b.user.id);
     pending.delete(b.user.id);
     if (b.customId === JOIN_NO) {
-      await b.update({ ...priv("Cancelled; nothing was saved."), components: [] });
+      await b.update({ ...priv(S().followCancelled), components: [] });
       return;
     }
     if (!waiting || now() - waiting.at > PENDING_MS) {
-      await b.update({ ...priv("That request expired. Press **Follow my Riot ID** in `/drip` again."), components: [] });
+      await b.update({ ...priv(S().followExpired), components: [] });
       return;
     }
     const { account } = waiting;
@@ -241,8 +240,8 @@ export function createRecapCommands(deps: RecapCommandDeps) {
       return;
     }
     await deps.save();
-    await b.update({ ...priv(`You're in: recaps for **${escapeMarkdown(riotName)}** will be posted in the channel. **Stop following** in \`/drip\` stops them.`), components: [] });
-    await deps.announce(`<@${b.user.id}> joined match recaps as **${escapeMarkdown(riotName)}**.`).catch((err: unknown) => log.warn("could not announce a recap join", { error: err }));
+    await b.update({ ...priv(fill(S().followDone, { name: escapeMarkdown(riotName) })), components: [] });
+    await deps.announce(fill(S().followAnnounce, { who: `<@${b.user.id}>`, name: escapeMarkdown(riotName) })).catch((err: unknown) => log.warn("could not announce a recap join", { error: err }));
     log.info("a server member joined recaps", { member: b.user.username });
   }
 

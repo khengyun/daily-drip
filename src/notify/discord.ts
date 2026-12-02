@@ -15,6 +15,7 @@ import {
   PermissionsBitField,
 } from "discord.js";
 import { log } from "../log.ts";
+import { DEFAULT_STRINGS, fill, S } from "../strings.ts";
 import type { ShopOffer, ShopSnapshot } from "../shop.ts";
 import type { Notifier } from "./notifier.ts";
 
@@ -40,7 +41,7 @@ export function shopComponents(snapshot: ShopSnapshot): ActionRowBuilder<Message
   const options = offers.map((o) => ({ label: o.name.slice(0, 100), value: o.name.slice(0, 100), ...(o.vp !== null ? { description: vp(o.vp) } : {}) }));
   const menu = (id: string, placeholder: string) =>
     new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(new StringSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder).addOptions(options));
-  return [menu(SHOP_PREVIEW_MENU, "▶ Preview a skin (only you see it)"), menu(SHOP_WISH_MENU, "♥ Add a skin to my wishlist")];
+  return [menu(SHOP_PREVIEW_MENU, S().menuPreview), menu(SHOP_WISH_MENU, S().menuWish)];
 }
 
 const vp = (amount: number) => `${new Intl.NumberFormat("en-US").format(amount)} VP`;
@@ -61,13 +62,13 @@ export function shopMessage(snapshot: ShopSnapshot, holder?: ShopHolder): Discor
   const resetsAt = Math.floor(Date.parse(snapshot.expiresAt) / 1000);
   const embeds = snapshot.offers.map((offer) => offerEmbed(offer));
   // <t:…:R> renders as "in 20 hours" in each viewer's own time zone, and keeps counting.
-  const countdown = `resets <t:${resetsAt}:R>`;
+  const countdown = fill(S().resetsIn, { time: `<t:${resetsAt}:R>` });
   const components = shopComponents(snapshot);
-  if (!holder) return { content: `**Daily shop** · ${countdown}`, embeds, allowedMentions: { parse: [] }, components };
+  if (!holder) return { content: fill(S().dailyShopPost, { countdown }), embeds, allowedMentions: { parse: [] }, components };
   // Escaped, so a Riot ID can't change the message's formatting.
   const riotId = holder.riotName ? ` (${escapeMarkdown(holder.riotName)})` : "";
   return {
-    content: `<@${holder.userId}>'s **daily shop**${riotId} · ${countdown}`,
+    content: fill(S().shopOf, { who: `<@${holder.userId}>`, riotId, countdown }),
     embeds,
     // Without the ping, the mention still shows the name; it just doesn't notify.
     allowedMentions: holder.ping ? { users: [holder.userId] } : { parse: [] },
@@ -80,10 +81,10 @@ export function shopMessage(snapshot: ShopSnapshot, holder?: ShopHolder): Discor
  * leaves the price out, for /preview, which isn't about a shop.
  */
 export function offerEmbed(offer: ShopOffer, showPrice = true): APIEmbed {
-  const price = showPrice ? (offer.vp !== null ? `**${vp(offer.vp)}**` : "Price unknown") : "";
+  const price = showPrice ? (offer.vp !== null ? `**${vp(offer.vp)}**` : S().priceUnknown) : "";
   const links = offer.links;
   // The title links to the collection's Fandom page; clicking the image always opens the image.
-  const linkLine = links ? `[Fandom](${links.fandom}) · [Trailer](${links.trailer})${links.preview ? ` · [Preview](${links.preview})` : ""}` : "";
+  const linkLine = links ? `[Fandom](${links.fandom}) · [${S().trailer}](${links.trailer})${links.preview ? ` · [${S().previewLink}](${links.preview})` : ""}` : "";
   const description = [price, linkLine].filter(Boolean).join("\n");
   const embed = new EmbedBuilder().setTitle(offer.name);
   if (description) embed.setDescription(description);
@@ -101,15 +102,15 @@ export function offerEmbed(offer: ShopOffer, showPrice = true): APIEmbed {
  * level and the skin's level count; without it, the video is the fully upgraded one.
  */
 export function skinCardMessage(offer: ShopOffer, level?: { level: number; label: string; of: number }): DiscordMessage {
-  const which = level ? `level ${level.level} of ${level.of}: ${escapeMarkdown(level.label)}` : "fully upgraded";
-  const note = offer.links?.preview ? "" : `\nRiot has no preview video for this ${level ? "level" : "skin"}; try the trailer.`;
-  return { content: `**Preview** · ${escapeMarkdown(offer.name)} · ${which}${note}`, embeds: [offerEmbed(offer, false)], allowedMentions: { parse: [] } };
+  const which = level ? fill(S().levelOf, { level: level.level, of: level.of, label: escapeMarkdown(level.label) }) : S().fullyUpgraded;
+  const note = offer.links?.preview ? "" : `\n${level ? S().noVideoLevel : S().noVideoSkin}`;
+  return { content: `${fill(S().previewHeader, { name: escapeMarkdown(offer.name), which })}${note}`, embeds: [offerEmbed(offer, false)], allowedMentions: { parse: [] } };
 }
 
 export function wishlistMessage(hits: ShopOffer[], ownerId: string): DiscordMessage {
   const names = hits.map((h) => `**${h.name}**${h.vp !== null ? ` (${vp(h.vp)})` : ""}`).join(", ");
-  const verb = hits.length === 1 ? "is" : "are";
-  return { content: `<@${ownerId}> Wishlist hit: ${names} ${verb} in your shop today.`, embeds: [], allowedMentions: { users: [ownerId] } };
+  const verb = hits.length === 1 ? S().isOne : S().areMany;
+  return { content: fill(S().wishlistHit, { who: `<@${ownerId}>`, names, verb }), embeds: [], allowedMentions: { users: [ownerId] } };
 }
 
 export function alertMessage(text: string, ownerId: string): DiscordMessage {
@@ -206,7 +207,7 @@ export function createChannelPoster(client: Client, channelId: string) {
  * line. A bot can't put a video inside an embed, but Discord turns a bare video link into a player.
  * Null when no skin in the shop has a video.
  */
-export function previewMessage(snapshot: ShopSnapshot, label = "fully upgraded"): DiscordMessage | null {
+export function previewMessage(snapshot: ShopSnapshot, label = S().fullyUpgraded): DiscordMessage | null {
   const lines = snapshot.offers.flatMap((o) => (o.links?.preview ? [`${escapeMarkdown(o.name)} (${label})`, o.links.preview] : []));
   return lines.length > 0 ? { content: lines.join("\n"), embeds: [], allowedMentions: { parse: [] } } : null;
 }
@@ -214,8 +215,7 @@ export function previewMessage(snapshot: ShopSnapshot, label = "fully upgraded")
 /** Discord's error code when a user doesn't accept DMs from the bot. */
 export const CANNOT_DM = 50007;
 
-export const DM_BLOCKED_NOTE =
-  "I tried to send you a private message (a wishlist hit, or a note about your link), but your Discord settings block DMs from this server's members. Allow them in this server's Privacy Settings.";
+export const DM_BLOCKED_NOTE = DEFAULT_STRINGS.dmBlocked;
 
 /**
  * One person's notifier, the owner's or a member's (spec: Schedule & notifications; Accounts).

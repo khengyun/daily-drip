@@ -1,3 +1,4 @@
+import { fill, S } from "./strings.ts";
 // The recap roster (Match Recap Spec: Roster & consent): who gets match recaps posted.
 //
 // Everyone on it put themselves there. The owner can remove people but never add them, and
@@ -53,10 +54,10 @@ export function turnOn(roster: Roster, userId: string, standing: Standing, riotN
     existing.enabled = true;
     return { ok: true, value: existing };
   }
-  if (standing.kind === "none") return { ok: false, reason: "Link your Riot account in `/drip` first, or follow your Riot ID there." };
-  if (!standing.puuid) return { ok: false, reason: "Your link isn't finished yet; try again after your first shop." };
+  if (standing.kind === "none") return { ok: false, reason: S().rosterNeedLink };
+  if (!standing.puuid) return { ok: false, reason: S().rosterLinkUnfinished };
   const holder = findByPuuid(roster, standing.puuid);
-  if (holder && holder.discordUserId !== userId) return { ok: false, reason: "That Riot account is already on the recap roster under someone else." };
+  if (holder && holder.discordUserId !== userId) return { ok: false, reason: S().rosterTaken };
   if (existing) {
     existing.enabled = true;
     existing.puuid = standing.puuid;
@@ -70,7 +71,7 @@ export function turnOn(roster: Roster, userId: string, standing: Standing, riotN
 /** /recap off: stops recaps, keeps the entry. */
 export function turnOff(roster: Roster, userId: string): Result<RosterEntry> {
   const entry = roster[userId];
-  if (!entry) return { ok: false, reason: "You aren't on the recap roster." };
+  if (!entry) return { ok: false, reason: S().rosterNotOn };
   entry.enabled = false;
   return { ok: true, value: entry };
 }
@@ -86,10 +87,10 @@ export function join(
   account: { puuid: string; riotName: string; region: string },
   now = new Date(),
 ): Result<RosterEntry> {
-  if (standing.kind !== "none") return { ok: false, reason: "Your Riot account is linked to the bot; turn recaps on in `/drip` instead." };
-  if (roster[userId]) return { ok: false, reason: "You're already on the recap roster; turn recaps on in `/drip`." };
-  if (findByPuuid(roster, account.puuid)) return { ok: false, reason: "That Riot account is already on the recap roster under someone else." };
-  if (followed(roster).length >= MAX_FOLLOWED) return { ok: false, reason: `The recap roster already follows ${MAX_FOLLOWED} people, its limit.` };
+  if (standing.kind !== "none") return { ok: false, reason: S().rosterLinkedUseOn };
+  if (roster[userId]) return { ok: false, reason: S().rosterAlreadyOn };
+  if (findByPuuid(roster, account.puuid)) return { ok: false, reason: S().rosterTaken };
+  if (followed(roster).length >= MAX_FOLLOWED) return { ok: false, reason: fill(S().rosterFull, { max: MAX_FOLLOWED }) };
   const entry: RosterEntry = {
     discordUserId: userId,
     tier: "followed",
@@ -107,8 +108,8 @@ export function join(
 /** /recap leave: a followed member deletes their entry. Linked people turn recaps off instead. */
 export function leave(roster: Roster, userId: string): Result<RosterEntry> {
   const entry = roster[userId];
-  if (!entry) return { ok: false, reason: "You aren't on the recap roster." };
-  if (entry.tier === "linked") return { ok: false, reason: "You're on the roster through your link; turn recaps off in `/drip`, or unlink there." };
+  if (!entry) return { ok: false, reason: S().rosterNotOn };
+  if (entry.tier === "linked") return { ok: false, reason: S().rosterLinkedLeave };
   delete roster[userId];
   return { ok: true, value: entry };
 }
@@ -119,7 +120,7 @@ export function leave(roster: Roster, userId: string): Result<RosterEntry> {
  */
 export function remove(roster: Roster, userId: string): Result<{ entry: RosterEntry; deleted: boolean }> {
   const entry = roster[userId];
-  if (!entry) return { ok: false, reason: "That user isn't on the recap roster." };
+  if (!entry) return { ok: false, reason: S().rosterUserNotOn };
   if (entry.tier === "followed") {
     delete roster[userId];
     return { ok: true, value: { entry, deleted: true } };
@@ -138,7 +139,7 @@ export function onUnlink(roster: Roster, userId: string): boolean {
 /** /recap trigger: poll on a timer for people who don't share their activity status. */
 export function setTrigger(roster: Roster, userId: string, trigger: RosterTrigger): Result<RosterEntry> {
   const entry = roster[userId];
-  if (!entry) return { ok: false, reason: "You aren't on the recap roster." };
+  if (!entry) return { ok: false, reason: S().rosterNotOn };
   entry.trigger = trigger;
   return { ok: true, value: entry };
 }

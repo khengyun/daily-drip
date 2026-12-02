@@ -5,6 +5,7 @@
 // on the member's registry entry. Each run refreshes it, stores the newest one at once, then reuses
 // the owner's pipeline from the session onwards (completeSession, fetchSnapshot).
 
+import { DEFAULT_STRINGS, fill, S } from "./strings.ts";
 import { type AccountRegistry, addMember, findByPuuid, type LinkedAccount, MAX_MEMBERS, members, type Result, setRiotIdentity } from "./accounts.ts";
 import type { Http } from "./http.ts";
 import { completeSession, type Session } from "./riot/auth.ts";
@@ -22,14 +23,14 @@ export interface MemberDeps {
   now?: () => Date;
 }
 
-export const PASTE_HELP = "Copy the whole address your browser shows after you sign in: it starts with `http://localhost/redirect?` and contains `code=`.";
+export const PASTE_HELP = DEFAULT_STRINGS.pasteHelp;
 
 /** Before showing a sign-in link: is this Discord user allowed to link (or link again)? */
 export function canStartLink(registry: AccountRegistry, discordUserId: string): Result<void> {
   const existing = registry[discordUserId];
-  if (existing?.role === "owner") return { ok: false, reason: "You're the bot's owner; your account is set up on the server, not by linking." };
+  if (existing?.role === "owner") return { ok: false, reason: S().linkOwner };
   if (!existing && members(registry).length >= MAX_MEMBERS) {
-    return { ok: false, reason: `The bot already has ${MAX_MEMBERS} linked members, its limit.` };
+    return { ok: false, reason: fill(S().linkFull, { max: MAX_MEMBERS }) };
   }
   return { ok: true, value: undefined };
 }
@@ -49,14 +50,14 @@ export async function completeLink(
   const allowed = canStartLink(registry, who.discordUserId);
   if (!allowed.ok) return allowed;
   const code = extractCode(pasted);
-  if (!code) return { ok: false, reason: `That doesn't look like the right address. ${PASTE_HELP}` };
+  if (!code) return { ok: false, reason: fill(S().linkWrongAddress, { help: S().pasteHelp }) };
 
   let tokens: Awaited<ReturnType<typeof exchangeCode>>;
   try {
     tokens = await exchangeCode(deps.http, code);
   } catch (err) {
     if (err instanceof LoginDeadError) {
-      return { ok: false, reason: "That sign-in code was already used or has expired. Press **Link Riot account** in `/drip` again and paste the new address right away." };
+      return { ok: false, reason: S().linkCodeUsed };
     }
     throw err;
   }
@@ -67,7 +68,7 @@ export async function completeLink(
   const puuid = cache.puuid as string;
   const holder = findByPuuid(registry, puuid);
   if (holder && holder.discordUserId !== who.discordUserId) {
-    return { ok: false, reason: "That Riot account is already linked to someone else in this bot." };
+    return { ok: false, reason: S().linkTaken };
   }
 
   // Seal first, so a failure here can't leave a half-linked entry behind.
@@ -145,5 +146,5 @@ export async function fetchMemberShop(account: LinkedAccount, deps: MemberDeps, 
 
 /** The message a member gets once when their sign-in stops working. */
 export function linkDeadText(): string {
-  return "Your Riot sign-in for the shop bot stopped working (it expired, or you changed your password or signed out everywhere). Link again with `/drip` → **Link Riot account** to keep getting your daily shop.";
+  return S().linkDead;
 }

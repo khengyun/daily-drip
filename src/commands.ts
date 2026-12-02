@@ -27,13 +27,14 @@ import { type DiscordMessage, previewMessage, shopMessage, skinCardMessage } fro
 import { CookieDeadError } from "./riot/auth.ts";
 import { LoginDeadError } from "./riot/login.ts";
 import { findStoreSkin, type ShopSnapshot } from "./shop.ts";
+import { DEFAULT_STRINGS, fill, S } from "./strings.ts";
 import type { Catalog } from "./catalog.ts";
 import { MAX_ENTRIES, matchWishlist } from "./wishlist.ts";
 
 export const ANY_WEAPON = "any";
-const NOT_OWNER = "Sorry, this bot only answers its owner.";
-const NOT_LINKED = "You aren't linked to this bot yet: open `/drip` and press **Link Riot account**.";
-const LINKING_OFF = "Linking isn't set up on this bot.";
+const NOT_OWNER = () => S().notOwner;
+const NOT_LINKED = () => S().notLinked;
+const LINKING_OFF = () => S().linkingOff;
 
 export const LINK_PASTE_BUTTON = "link:paste";
 export const LINK_MODAL = "link:modal";
@@ -95,7 +96,7 @@ export function shopFor(userId: string, deps: CommandDeps): UserShop | null {
   return deps.members?.shopFor(userId) ?? null;
 }
 
-export const refusal = (deps: CommandDeps) => (deps.members ? NOT_LINKED : NOT_OWNER);
+export const refusal = (deps: CommandDeps) => (deps.members ? NOT_LINKED() : NOT_OWNER());
 
 // ---------- /shop ----------
 
@@ -143,7 +144,7 @@ export async function handleShopCommand(interaction: CommandInteraction, deps: C
         ? cookieDeadText(deps.cookieFile)
         : err instanceof LoginDeadError
           ? linkDeadText()
-          : redact(`Couldn't fetch the shop: ${err instanceof Error ? err.message : String(err)}`);
+          : redact(fill(S().shopFailed, { error: err instanceof Error ? err.message : String(err) }));
     await interaction.editReply(plain(text));
   }
 }
@@ -151,12 +152,12 @@ export async function handleShopCommand(interaction: CommandInteraction, deps: C
 // ---------- wishlist ----------
 
 export function listText(entries: string[], todaysOffers: ShopSnapshot["offers"]): string {
-  if (entries.length === 0) return "Your wishlist is empty. Add a skin with the button below, or from the menu under any shop.";
+  if (entries.length === 0) return S().wishlistEmpty;
   const lines = entries.map((entry) => {
     const hits = matchWishlist(todaysOffers, [entry]);
-    return hits.length > 0 ? `- ${entry}: **in today's shop** (${hits.map((h) => h.name).join(", ")})` : `- ${entry}`;
+    return hits.length > 0 ? `- ${entry}: ${fill(S().inTodaysShop, { names: hits.map((h) => h.name).join(", ") })}` : `- ${entry}`;
   });
-  return `**Your wishlist** (${entries.length}/${MAX_ENTRIES})\n${lines.join("\n")}`;
+  return `${fill(S().wishlistHeader, { n: entries.length, max: MAX_ENTRIES })}\n${lines.join("\n")}`;
 }
 
 // ---------- skin previews ----------
@@ -179,15 +180,8 @@ export async function previewSkin(interaction: CommandInteraction, deps: Command
 
 // ---------- /link and /unlink ----------
 
-export const LINK_STEPS = [
-  "**Link your Riot account**",
-  "1. Press **Sign in with Riot**. It opens Riot's own sign-in page: sign in there, never in Discord.",
-  "2. Your browser then lands on a page that fails to load. Copy its whole address: click the address bar, then Ctrl+A and Ctrl+C (on a phone: tap the address bar, select all, Copy). It starts with `localhost/redirect?` and contains `code=`.",
-  "3. Press **Paste the address** and paste it within a few minutes.",
-  "",
-  "After each reset, your shop is posted in this server's shop channel, for everyone to see, and pings you. Your wishlist stays private: hits come to you by DM.",
-  "The bot keeps a sign-in token for your account, encrypted, and uses it only to read your daily shop. **Unlink** in `/drip` deletes it.",
-].join("\n");
+/** The linking steps (English by default; the owner's lines file can replace them). */
+export const LINK_STEPS = DEFAULT_STRINGS.linkSteps;
 
 export interface ReplyInteraction {
   user: { id: string; username: string };
@@ -196,7 +190,7 @@ export interface ReplyInteraction {
 
 export async function handleLinkCommand(interaction: ReplyInteraction, deps: CommandDeps): Promise<void> {
   if (!deps.members) {
-    await interaction.reply({ content: LINKING_OFF, flags: MessageFlags.Ephemeral });
+    await interaction.reply({ content: LINKING_OFF(), flags: MessageFlags.Ephemeral });
     return;
   }
   const start = deps.members.startLink(interaction.user.id);
@@ -205,21 +199,21 @@ export async function handleLinkCommand(interaction: ReplyInteraction, deps: Com
     return;
   }
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(start.value.url).setLabel("Sign in with Riot"),
-    new ButtonBuilder().setStyle(ButtonStyle.Primary).setCustomId(LINK_PASTE_BUTTON).setLabel("Paste the address"),
+    new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(start.value.url).setLabel(S().btnSignIn),
+    new ButtonBuilder().setStyle(ButtonStyle.Primary).setCustomId(LINK_PASTE_BUTTON).setLabel(S().btnPaste),
   );
-  await interaction.reply({ content: LINK_STEPS, components: [row], flags: MessageFlags.Ephemeral });
+  await interaction.reply({ content: S().linkSteps, components: [row], flags: MessageFlags.Ephemeral });
 }
 
 /** The form for the pasted address. Discord allows up to 4,000 characters; the address is far shorter. */
 export function pasteModal(): ModalBuilder {
   return new ModalBuilder()
     .setCustomId(LINK_MODAL)
-    .setTitle("Link your Riot account")
+    .setTitle(S().linkTitle)
     .addLabelComponents(
       new LabelBuilder()
-        .setLabel("The address from your browser")
-        .setDescription("It starts with http://localhost/redirect? and contains code=")
+        .setLabel(S().addressLabel)
+        .setDescription(S().addressHint)
         .setTextInputComponent(
           new TextInputBuilder()
             .setCustomId(LINK_ADDRESS_FIELD)
@@ -238,7 +232,7 @@ export interface PasteButtonInteraction {
 
 export async function handlePasteButton(interaction: PasteButtonInteraction, deps: CommandDeps): Promise<void> {
   if (!deps.members) {
-    await interaction.reply({ content: LINKING_OFF, flags: MessageFlags.Ephemeral });
+    await interaction.reply({ content: LINKING_OFF(), flags: MessageFlags.Ephemeral });
     return;
   }
   await interaction.showModal(pasteModal());
@@ -255,7 +249,7 @@ export async function handleLinkModal(interaction: LinkModalInteraction, deps: C
   // Linking signs in to Riot, which takes longer than Discord's 3 s.
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   if (!deps.members) {
-    await interaction.editReply(plain(LINKING_OFF));
+    await interaction.editReply(plain(LINKING_OFF()));
     return;
   }
   let text: string;
@@ -264,10 +258,10 @@ export async function handleLinkModal(interaction: LinkModalInteraction, deps: C
     const pasted = interaction.fields.getTextInputValue(LINK_ADDRESS_FIELD);
     const result = await deps.members.finishLink({ id: interaction.user.id, username: interaction.user.username }, pasted);
     text = result.ok
-      ? `Linked${result.value.riotName ? ` as **${result.value.riotName}**` : ""}. Your shop is posted in the shop channel after each reset, with a ping; wishlist hits come by DM. Open \`/drip\` again for your shop, wishlist and recaps.`
+      ? fill(S().linkedDone, { as: result.value.riotName ? fill(S().linkedAs, { name: result.value.riotName }) : "" })
       : result.reason;
   } catch (err) {
-    text = redact(`Couldn't finish linking: ${err instanceof Error ? err.message : String(err)}. Press **Link Riot account** in \`/drip\` again.`);
+    text = redact(fill(S().linkFailed, { error: err instanceof Error ? err.message : String(err) }));
   }
   await interaction.editReply(plain(text));
 }
@@ -279,18 +273,17 @@ export interface UnlinkInteraction {
   reply(options: { content: string; flags?: number }): Promise<unknown>;
 }
 
-export const UNLINKED =
-  "Unlinked. The bot deleted your sign-in token, shop and wishlist. To end the Riot sign-in itself as well, choose **Sign out of all devices** in your Riot account settings.";
+export const UNLINKED = DEFAULT_STRINGS.unlinked;
 
 export async function handleUnlinkCommand(interaction: UnlinkInteraction, deps: CommandDeps): Promise<void> {
   if (!deps.members) {
-    await interaction.reply({ content: LINKING_OFF, flags: MessageFlags.Ephemeral });
+    await interaction.reply({ content: LINKING_OFF(), flags: MessageFlags.Ephemeral });
     return;
   }
   // Deferred: deleting waits for the run lock.
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const result = await deps.members.unlink(interaction.user.id);
-  await interaction.editReply(plain(result.ok ? UNLINKED : result.reason));
+  await interaction.editReply(plain(result.ok ? S().unlinked : result.reason));
 }
 
 // ---------- wiring ----------
