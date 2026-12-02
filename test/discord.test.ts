@@ -183,10 +183,17 @@ describe("shopMessage links", () => {
   const embeds = shopMessage(withLinks).embeds;
 
   test("the skin name links to Fandom, and the line under the price has Fandom, Trailer and Preview", () => {
-    expect(embeds[0]?.url).toBe("https://valorant.fandom.com/wiki/Imperium_Collection");
+    expect(embeds[0]?.url).toBe(`https://valorant.fandom.com/wiki/Imperium_Collection#${snapshot.offers[0]!.levelUuid}`);
     expect(embeds[0]?.description).toBe(
       "**2,175 VP**\n[Fandom](https://valorant.fandom.com/wiki/Imperium_Collection) · [Trailer](https://www.youtube.com/results?search_query=VALORANT+Imperium+skins+trailer) · [Preview](https://v.example/imperium.mp4)",
     );
+  });
+
+  test("two skins from one collection keep their own cards: Discord merges embeds that share a URL", () => {
+    const fandom = "https://valorant.fandom.com/wiki/RGX_11z_Pro_Collection";
+    const links = { fandom, trailer: "https://t.example", preview: null };
+    const two = shopMessage({ ...snapshot, offers: [{ ...snapshot.offers[0]!, levelUuid: "classic", links }, { ...snapshot.offers[0]!, levelUuid: "blade", links }] }).embeds;
+    expect(two.map((e) => e.url)).toEqual([`${fandom}#classic`, `${fandom}#blade`]);
   });
 
   test("no preview video: no Preview link", () => {

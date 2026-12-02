@@ -65,7 +65,9 @@ export function offerEmbed(offer: ShopOffer, showPrice = true): APIEmbed {
   const description = [price, linkLine].filter(Boolean).join("\n");
   const embed = new EmbedBuilder().setTitle(offer.name);
   if (description) embed.setDescription(description);
-  if (links) embed.setURL(links.fandom);
+  // Discord merges embeds with the same URL into one gallery (two RGX skins in one shop became one
+  // card), so each offer's link carries the skin as a fragment: same page, a URL of its own.
+  if (links) embed.setURL(`${links.fandom.split("#")[0]}#${offer.levelUuid}`);
   if (offer.iconUrl) embed.setImage(offer.iconUrl);
   const color = offer.tier ? Number.parseInt(offer.tier.color, 16) : Number.NaN;
   if (offer.tier && Number.isFinite(color)) embed.setColor(color).setFooter({ text: offer.tier.name });
