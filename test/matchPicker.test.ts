@@ -42,14 +42,13 @@ function picker(historyDelayMs = 0) {
   return { p, cache, details: () => details };
 }
 
-test("the caller's recent matches, values are match IDs; details fill in for the next keystroke", async () => {
+test("the caller's recent matches, values are match IDs, with details on the first open when they come in time", async () => {
   const x = picker();
   const first = await x.p.choices("1", null, "");
   expect(first.map((c) => c.value)).toEqual(["m-1", "m-2"]);
-  expect(first[0]!.name).toBe("1 · Competitive · 3h ago");
-  await Bun.sleep(10);
   expect(x.details()).toBe(2);
   const next = await x.p.choices("1", null, "");
+  expect(x.details()).toBe(2); // cached
   expect(next.map((c) => c.name)).toEqual(["1 · Victory 13–9 · Ascent · Competitive · Jett 21/14/5 · 3h ago", "2 · Defeat 9–13 · Ascent · Competitive · Jett 21/14/5 · 1d ago"]);
   // Typing filters: a number picks that match, words filter the labels.
   expect((await x.p.choices("1", null, "2")).map((c) => c.value)).toEqual(["m-2"]);
@@ -60,4 +59,29 @@ test("a slow list says it's loading instead of missing Discord's 3 seconds; an u
   const x = picker(200);
   expect((await x.p.choices("1", null, ""))[0]!.name).toContain("Loading");
   expect(await x.p.choices("1", "nobody-known", "")).toEqual([]);
+});
+
+test("a player whose own sign-in died still gets full labels: details are read through someone else's session", async () => {
+  const cache = createMatchCache();
+  const friend: Person = { discordUserId: "2", discordUsername: "niran", riotName: "NIRAN#4811", puuid: "p2", linked: true, region: null };
+  const sessionsTried: string[] = [];
+  const pd: PdApi = {
+    session: async (e) => {
+      sessionsTried.push(e.puuid);
+      if (e.puuid === "p2" && sessionsTried.filter((p) => p === "p2").length > 1) throw new Error("the refresh: the sign-in is no longer valid");
+      return { puuid: e.puuid } as never;
+    },
+    dropSession: () => {},
+    history: async () => [{ matchId: "m-1", startedAt: "2026-12-02T09:00:00.000Z", queue: "competitive" }],
+    details: async (s, id) => {
+      if ((s as unknown as { puuid: string }).puuid === "p2") throw new Error("dead");
+      return { ...recap(id, true), players: [{ ...recap(id, true).players[0]!, puuid: "p2" }] };
+    },
+    rr: async () => [],
+  };
+  const p = createMatchPicker({ people: () => [friend, me], lookup: { pd, henrik: null, cache }, names: () => names, now: () => NOW, budgetMs: 200 });
+  const choices = await p.choices("1", "user:2", "");
+  expect(choices[0]!.name).toBe("1 · Victory 13–9 · Ascent · Competitive · Jett 21/14/5 · 3h ago");
+  // The owner's session (p1) read it; the friend's own was tried last, if at all.
+  expect(sessionsTried.indexOf("p1")).toBeGreaterThan(-1);
 });

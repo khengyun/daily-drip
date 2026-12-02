@@ -169,15 +169,26 @@ async function details(target: Target, matchId: string, deps: LookupDeps): Promi
 }
 
 /**
- * Any match by ID, for the buttons under a recap: the cache, else the first linked person's session
- * (match details are readable with any session), else HenrikDev. Null when nobody can read it.
+ * Any match by ID, for the buttons under a recap and the match picker: the cache, else a linked
+ * person's session (match details are readable with any session; `avoid`'s last, since theirs may be
+ * the one that died), else HenrikDev. Null when nobody can read it.
  */
-export async function matchById(matchId: string, people: Person[], deps: LookupDeps): Promise<MatchRecap | null> {
+export async function matchById(matchId: string, people: Person[], deps: LookupDeps, avoid?: string): Promise<MatchRecap | null> {
   const cached = deps.cache?.get(matchId);
   if (cached) return cached;
-  const reader = people.find((p) => p.linked) ?? people[0];
-  if (!reader) return null;
-  return details({ kind: "person", person: reader }, matchId, deps).catch(() => null);
+  const linked = people.filter((p) => p.linked);
+  const readers = [...linked.filter((p) => p.puuid !== avoid), ...linked.filter((p) => p.puuid === avoid)].slice(0, 3);
+  for (const reader of readers) {
+    const recap = await viaPd({ kind: "person", person: reader }, deps, (pd, session) => pd.details(session, matchId)).catch(() => null);
+    if (recap) {
+      deps.cache?.set(recap);
+      return recap;
+    }
+  }
+  if (!deps.henrik) return null;
+  const recap = await deps.henrik.match("ap", matchId).catch(() => null);
+  if (recap) deps.cache?.set(recap);
+  return recap;
 }
 
 /** The picked match, with the target's RR when it's a competitive match and known. */

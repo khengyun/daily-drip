@@ -4,14 +4,14 @@
 //
 // Discord gives autocomplete 3 seconds, so everything is cached: the player (10 min), their match
 // list (2 min), and each match's details (for good, in the shared match cache). What isn't ready in
-// time shows as a shorter label, filled in in the background for the next keystroke.
+// time shows as a shorter label, filled in in the background for the next keystroke. Details are
+// read through any working session, so a player whose own sign-in died still gets full labels.
 
 import type { CatalogNames } from "./catalog.ts";
 import { log } from "./log.ts";
 import { queueName } from "./notify/recapMessage.ts";
 import { teamResult } from "./recap.ts";
-import { type LookupDeps, MAX_MATCH_NUMBER, type Person, type RecentMatch, recentMatches, resolvePlayer, type Target } from "./recapLookup.ts";
-import type { PdApi } from "./recapPoll.ts";
+import { type LookupDeps, MAX_MATCH_NUMBER, matchById, type Person, type RecentMatch, recentMatches, resolvePlayer, type Target } from "./recapLookup.ts";
 
 export interface MatchPickerDeps {
   people(): Person[];
@@ -58,7 +58,7 @@ export function createMatchPicker(deps: MatchPickerDeps): MatchPicker {
   const now = deps.now ?? Date.now;
   const targets = new Map<string, { at: number; target: Promise<Target | null> }>();
   const lists = new Map<string, { at: number; list: Promise<RecentMatch[]> }>();
-  const filling = new Set<string>();
+  const filling = new Map<string, Promise<void>>();
 
   function targetFor(callerId: string, input: string | null): Promise<Target | null> {
     const key = `${callerId}|${(input ?? "").trim().toLowerCase()}`;
@@ -83,29 +83,34 @@ export function createMatchPicker(deps: MatchPickerDeps): MatchPicker {
     return list;
   }
 
-  /** Details for listed matches the cache doesn't have yet (linked people's lists come without), one at a time. */
-  function fill(target: Target, list: RecentMatch[]): void {
-    const pd: PdApi | null = deps.lookup.pd;
-    if (target.kind !== "person" || !target.person.linked || !pd || !deps.lookup.cache) return;
+  /**
+   * Details for listed matches the cache doesn't have yet (linked people's lists come without), four at
+   * a time, through any working session (src/recapLookup.ts matchById). One fill per player at once.
+   */
+  function fill(target: Target, list: RecentMatch[]): Promise<void> {
     const cache = deps.lookup.cache;
+    if (!cache) return Promise.resolve();
+    const puuid = target.kind === "person" ? target.person.puuid : target.account.puuid;
     const missing = list.filter((m) => !m.recap && !cache.get(m.matchId));
-    const key = target.person.puuid;
-    if (missing.length === 0 || filling.has(key)) return;
-    filling.add(key);
-    void (async () => {
-      try {
-        const session = await pd.session({ discordUserId: target.person.discordUserId, tier: "linked", enabled: true, trigger: "presence", puuid: key, riotName: target.person.riotName, region: null, addedAt: "" });
-        for (const m of missing) cache.set(await pd.details(session, m.matchId));
-      } catch (err) {
-        log.debug("match picker: details not filled", { error: err });
-      } finally {
-        filling.delete(key);
-      }
-    })();
+    if (missing.length === 0) return Promise.resolve();
+    const running = filling.get(puuid);
+    if (running) return running;
+    const people = deps.people();
+    const queue = [...missing];
+    const worker = async () => {
+      for (let m = queue.shift(); m; m = queue.shift()) await matchById(m.matchId, people, deps.lookup, puuid);
+    };
+    const done = Promise.all([worker(), worker(), worker(), worker()])
+      .then(() => undefined)
+      .catch((err: unknown) => log.debug("match picker: details not filled", { error: err }))
+      .finally(() => filling.delete(puuid));
+    filling.set(puuid, done);
+    return done;
   }
 
   return {
     async choices(callerId, playerInput, typed) {
+      const started = now();
       const timeout = <T>(p: Promise<T>) => Promise.race([p, new Promise<"slow">((resolve) => setTimeout(() => resolve("slow"), deps.budgetMs ?? 2200))]);
       const target = await timeout(targetFor(callerId, playerInput));
       if (target === "slow") return [{ name: "Finding that player… type a letter to refresh", value: "1" }];
@@ -117,7 +122,10 @@ export function createMatchPicker(deps: MatchPickerDeps): MatchPicker {
         return [{ name: "Couldn't load their matches; type a number from 1 (latest) to 10", value: "1" }];
       }
       if (list === "slow") return [{ name: "Loading their recent matches… type a letter to refresh", value: "1" }];
-      fill(target, list);
+      // Wait for the details within what's left of Discord's 3 seconds; the rest fill in for the next keystroke.
+      const left = (deps.budgetMs ?? 2200) - (now() - started);
+      if (left > 0) await Promise.race([fill(target, list), new Promise((resolve) => setTimeout(resolve, left))]);
+      else void fill(target, list);
       const puuid = target.kind === "person" ? target.person.puuid : target.account.puuid;
       const names = deps.names();
       const q = typed.trim().toLowerCase();
