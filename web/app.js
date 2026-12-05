@@ -504,9 +504,15 @@ let lightTimer = 0;
 async function light(url, strength = 1) {
   clearTimeout(lightTimer);
   const root = document.documentElement;
-  if (!url) return void root.classList.remove("lit", "lit-strong");
+  if (!url) {
+    art.target = 0;
+    return void root.classList.remove("lit", "lit-strong");
+  }
   const colors = await lightsOf(url);
   if (!colors) return;
+  art.to = colors.slice(0, 3).map((c) => c.replace(/^rgb\(|\)$/g, ""));
+  while (art.to.length < 3) art.to.push(art.to[art.to.length - 1]);
+  art.target = strength > 1 ? 1 : 0.55;
   root.style.setProperty("--l1", colors[0]);
   root.style.setProperty("--l2", colors[1] ?? colors[0]);
   root.style.setProperty("--l3", colors[2] ?? colors[1] ?? colors[0]);
@@ -681,6 +687,66 @@ async function openStage(name, fromImg) {
   $(".x", el).focus({ preventScroll: true });
 }
 
+// ---------- the Halo, drawn on one small canvas ----------
+// Five lights (Enhalation: halo-1, halo-2, their bridge, halo-3, a small spark) drifting over 18s,
+// plus the art's own three lights when a skin is in view. An eighth of the screen's resolution,
+// redrawn at most 15 times a second, and only once when still (light mode, reduced motion).
+const HALO = [
+  // color, radius (vmax), start x,y (vw,vh), drift dx,dy (vw,vh), scale to, period (s)
+  ["250 179 135", 29, 47, -0.5, 14, 12, 1.12, 18],
+  ["245 194 231", 26, 104, 22, -18, 18, 0.92, 22.9],
+  ["248 187 183", 22, 62, 52, -14, -10, 1.18, 14.9],
+  ["203 166 247", 33, 37, 108, 22, -16, 0.94, 20.2],
+  ["148 226 213", 11, 86, 86, -26, -22, 1.2, 16.4],
+];
+const ALPHA = [0.78, 0.7, 0.55, 0.65, 0.5];
+const art = { from: null, to: null, at: 0, level: 0, target: 0 };
+function haloLoop() {
+  const canvas = $(".halo-canvas");
+  if (!canvas) return;
+  const g = canvas.getContext("2d", { alpha: false });
+  let lastDraw = 0;
+  const size = () => {
+    canvas.width = Math.max(64, Math.ceil(innerWidth / 8));
+    canvas.height = Math.max(36, Math.ceil(innerHeight / 8));
+  };
+  size();
+  addEventListener("resize", () => { size(); draw(performance.now()); });
+  const still = () => reduced() || document.documentElement.classList.contains("lite");
+  const draw = (now) => {
+    const W = canvas.width, H = canvas.height, vmax = Math.max(W, H) / 100, vw = W / 100, vh = H / 100;
+    const t = still() ? 0 : now / 1000;
+    g.fillStyle = "#11111b";
+    g.fillRect(0, 0, W, H);
+    const blob = (x, y, r, rgb, a) => {
+      const grad = g.createRadialGradient(x, y, 0, x, y, r);
+      grad.addColorStop(0, `rgb(${rgb} / ${a})`);
+      grad.addColorStop(1, `rgb(${rgb} / 0)`);
+      g.fillStyle = grad;
+      g.fillRect(x - r, y - r, r * 2, r * 2);
+    };
+    HALO.forEach(([rgb, r, x, y, dx, dy, sc, period], i) => {
+      const k = (1 - Math.cos((2 * Math.PI * t) / (period * 2))) / 2; // alternate, ease-in-out
+      blob((x + dx * k) * vw, (y + dy * k) * vh, r * vmax * (1 + (sc - 1) * k), rgb, ALPHA[i]);
+    });
+    // The art's light, eased toward its target level (about a second).
+    art.level += (art.target - art.level) * (still() ? 1 : 0.12);
+    if (art.to && art.level > 0.01) {
+      const spots = [[30, 30, 42], [75, 25, 38], [55, 85, 46]];
+      art.to.forEach((rgb, i) => blob(spots[i][0] * vw, spots[i][1] * vh, spots[i][2] * vmax, rgb, 0.72 * art.level));
+    }
+  };
+  const loop = (now) => {
+    if (!document.hidden && now - lastDraw > 66 && (!still() || Math.abs(art.target - art.level) > 0.01 || lastDraw === 0)) {
+      lastDraw = now;
+      draw(now);
+    }
+    requestAnimationFrame(loop);
+  };
+  draw(performance.now());
+  requestAnimationFrame(loop);
+}
+
 // ---------- light mode: protect weak GPUs ----------
 // The page watches its own frames for a few seconds; if they drop (a long median, or many frames
 // over 33ms), it turns off the ambient motion and remembers that on this device.
@@ -771,6 +837,7 @@ function shell() {
     void change(existing ? { remove: existing } : { add: name }, el.closest(".tile") ?? el);
   });
   watchFrames();
+  haloLoop();
   pointerMotion();
   render();
   go(location.hash.replace(/^#\/?/, ""));
