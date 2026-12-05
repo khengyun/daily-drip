@@ -878,7 +878,6 @@ function shell() {
     void change(existing ? { remove: existing } : { add: name }, el.closest(".tile") ?? el);
   });
   watchFrames();
-  haloLoop();
   pointerMotion();
   render();
   go(location.hash.replace(/^#\/?/, ""));
@@ -980,4 +979,6 @@ async function main() {
   }
 }
 
+// The room is lit before anything else, so even a sign-in message sits in it.
+haloLoop();
 void main();
