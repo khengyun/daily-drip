@@ -154,7 +154,7 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 .today .tile .art img { max-height: 96px; }
 .today .tile.hit { background: none; box-shadow: var(--halo-glow); isolation: isolate; color: var(--on-halo); }
 .today .tile.hit::before, .today .tile.hit::after { content: ""; position: absolute; inset: 0; z-index: -1; }
-.today .tile.hit::before { background: linear-gradient(115deg, var(--halo-1), var(--halo-2) 55%, var(--halo-1)); background-size: 220% 100%; transition: background-position var(--dur-slide) var(--ease-out-expo); }
+.today .tile.hit::before { background: linear-gradient(115deg, var(--s1, var(--halo-1)), var(--s2, var(--halo-2)) 55%, var(--s3, var(--halo-1))); background-size: 220% 100%; transition: background-position var(--dur-slide) var(--ease-out-expo); }
 .today .tile.hit::after { background: var(--grain-alpha); opacity: .14; }
 .today .tile.hit:hover { box-shadow: var(--halo-glow-lift); }
 .today .tile.hit:hover::before { background-position: 100% 0; }
@@ -191,12 +191,16 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 /* A hit: in today's shop, so it burns in the warm core. */
 .slot.hit { background: none; box-shadow: var(--halo-glow); color: var(--on-halo); }
 .slot.hit::before, .slot.hit::after { content: ""; position: absolute; inset: 0; z-index: -1; }
-.slot.hit::before { background: linear-gradient(115deg, var(--halo-1), var(--halo-2) 55%, var(--halo-1)); background-size: 220% 100%; transition: background-position var(--dur-slide) var(--ease-out-expo); }
+.slot.hit::before { background: linear-gradient(115deg, var(--s1, var(--halo-1)), var(--s2, var(--halo-2)) 55%, var(--s3, var(--halo-1))); background-size: 220% 100%; transition: background-position var(--dur-slide) var(--ease-out-expo); }
 .slot.hit:hover::before { background-position: 100% 0; }
 .slot.hit::after { background: var(--grain-alpha); opacity: .14; }
 @keyframes sheen { to { background-position: 100% 0; } }
 .slot.hit .nm, .slot.hit .gn, .slot.hit .no { color: var(--on-halo); }
 .slot.hit .chip { color: var(--on-halo); }
+/* A dark palette gets light ink on its fill. */
+.slot.hit.ink-light .nm, .slot.hit.ink-light .gn, .slot.hit.ink-light .no, .slot.hit.ink-light .chip,
+.today .tile.hit.ink-light .nm, .today .tile.hit.ink-light .gn, .today .tile.hit.ink-light .heart, .today .tile.hit.ink-light .vp { color: var(--ink); }
+.ink-light .flag { color: var(--ink); background: #11111b59; box-shadow: inset 0 0 0 1px #cdd6f440; }
 /* A watched name: the type is the art. */
 .slot.pat .word { flex: 1; display: flex; align-items: center; font: 800 clamp(28px, 2.6vw, 56px)/1 "Bricolage Grotesque", sans-serif; letter-spacing: -.03em; color: var(--ink); overflow-wrap: anywhere; }
 .slot.pat .strip { display: flex; gap: 8px; height: 34%; align-items: center; }
@@ -288,7 +292,15 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 button:hover > .roll > span, button:hover .roll > span { transform: translateY(-110%); }
 button:hover > .roll::after, button:hover .roll::after { transform: translateY(0); }
 /* The sheen follows the pointer across tiles and slots. */
-.tile, .slot:not(.hit):not(.empty) { background-image: radial-gradient(240px circle at var(--mx, -999px) var(--my, -999px), #cdd6f41c, transparent 70%); }
+/* Every card wears its skin's own colours (--s1..3, from its picture): a soft wash on the dark
+   surface and a tinted rim, under the pointer's sheen. */
+.tile, .slot:not(.hit):not(.empty) {
+  --wash: radial-gradient(120% 90% at 78% 18%, color-mix(in oklab, var(--s1, transparent) 24%, transparent), transparent 62%),
+          radial-gradient(90% 80% at 12% 100%, color-mix(in oklab, var(--s2, transparent) 16%, transparent), transparent 60%);
+  background-image: radial-gradient(240px circle at var(--mx, -999px) var(--my, -999px), #cdd6f41c, transparent 70%), var(--wash);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--s1, var(--line)) 32%, var(--line));
+}
+html.lite .tile, html.lite .slot:not(.hit):not(.empty) { background-image: var(--wash); }
 /* The warm core leans 3px toward the cursor. */
 .slot.hit, .today .tile.hit { translate: var(--lx, 0) var(--ly, 0); transition: translate var(--dur-slide) var(--ease-spring), box-shadow var(--dur-hover) var(--ease-out-expo); }
 /* One hover pill glides between the items of a group (tabs, choices, players). */
@@ -390,7 +402,7 @@ html.staged { overflow: hidden; }
 /* Light mode (set by the page when frames drop): still lights, no pointer effects or cascades. */
 html.lite { transition: none; }
 html.lite .tile, html.lite .slot, html.lite .set, html.lite .person, html.lite .night { animation: none; }
-html.lite .tile, html.lite .slot:not(.hit):not(.empty) { background-image: none; }
+
 html.lite .slot.hit, html.lite .today .tile.hit { translate: none; }
 
 /* A tile picture the stage is flying to or from: held at rest (no hover lift or tilt) so the hand-off lands exactly. */

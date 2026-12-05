@@ -75,3 +75,13 @@ test("the stage: a skin's levels and preview videos (Riot's CDN only), and who h
   expect(skinDetail(cat, "reaver vandal")).toEqual({ name: "Reaver Vandal", video: "https://valorant.dyn.riotcdn.net/x/full.mp4", levels: [{ level: 1, item: null, video: null }, { level: 2, item: "VFX", video: null }] });
   expect(skinDetail(cat, "nope")).toBeNull();
 });
+
+test("a picture's palette: its strongest saturated hues, strongest first; grey and transparent pixels don't count", async () => {
+  const { paletteFrom } = await import("../src/palette.ts");
+  const px = new Uint8Array(4 * 100);
+  for (let i = 0; i < 100; i++) {
+    const [r, g, b, a] = i < 60 ? [230, 40, 200, 255] : i < 90 ? [40, 200, 210, 255] : i < 95 ? [128, 128, 128, 255] : [255, 0, 0, 0];
+    px.set([r, g, b, a], i * 4);
+  }
+  expect(paletteFrom(px)).toEqual(["e628c8", "28c8d2"]);
+});

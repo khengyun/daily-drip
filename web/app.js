@@ -43,6 +43,15 @@ const rarityRank = (r) => {
 };
 const two = (n) => String(n).padStart(2, "0");
 const rc = (s) => (s?.c ? `--rc:#${s.c}` : "");
+/** A card in its skin's own colours (worked out on the server): CSS variables, and whether its fill needs light ink. */
+function paint(s) {
+  const p = s?.p;
+  if (!p?.length) return { style: "", cls: "" };
+  const [a, b = a, c = b] = p;
+  const lum = (hex) => { const n = parseInt(hex, 16); const ch = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]; };
+  const avg = (lum(a) + lum(b)) / 2;
+  return { style: `--s1:#${a};--s2:#${b};--s3:#${c};`, cls: avg < 0.2 ? "ink-light" : "" };
+}
 /** A label that rolls up on hover (Enhalation): the text, and a copy waiting below it. */
 const roll = (label) => `<span class="roll" data-t="${esc(label)}"><span>${esc(label)}</span></span>`;
 let justAdded = null;
@@ -128,7 +137,8 @@ let cascade = 0;
 function tile(s, mark, hit, cls = "", vp = null) {
   const owned = ownedSet().has(fold(s.n));
   const just = justAdded && fold(justAdded) === fold(s.n) ? "just" : "";
-  return `<div class="tile ${mark} ${hit ? "hit" : ""} ${owned ? "owned" : ""} ${just} ${cls}" style="--i:${cascade++}">
+  const pt = paint(s);
+  return `<div class="tile ${mark} ${hit ? "hit" : ""} ${owned ? "owned" : ""} ${just} ${pt.cls} ${cls}" style="--i:${cascade++};${pt.style}">
     <button class="open" data-open="${esc(s.n)}" aria-label="${esc(s.n)}"></button>
     <button class="heart" data-skin="${esc(s.n)}" aria-pressed="${mark === "mine"}" aria-label="${esc(mark === "mine" ? T.stageOn : T.stageAdd)}">${ICON.heart("i s")}</button>
     <span class="art">${s.i ? `<img loading="lazy" decoding="async" alt="" src="${esc(s.i)}">` : ""}</span>
@@ -207,7 +217,8 @@ function renderBoard() {
     const hit = today.has(fold(s.n));
     const size = hit ? "big" : rarityRank(s.r) <= 1 ? "w2" : "";
     const just = justAdded && fold(justAdded) === fold(s.n) ? "just" : "";
-    return `<div class="slot ${size} ${hit ? "hit" : ""} ${just}" style="--i:${n - 1}" data-slot="${esc(s.n)}" data-open="${esc(s.n)}">
+    const pt = paint(s);
+    return `<div class="slot ${size} ${hit ? "hit" : ""} ${just} ${pt.cls}" style="--i:${n - 1};${pt.style}" data-slot="${esc(s.n)}" data-open="${esc(s.n)}">
       <div class="top"><span class="chip" style="${rc(s)}">${esc(hit ? T.wishInShop : (s.r ?? ""))}</span><span class="no">${two(n)}</span></div>
       <div class="art">${s.i ? `<img alt="" src="${esc(s.i)}">` : ""}</div>
       <div class="nm">${esc(s.n)}</div>
@@ -472,6 +483,8 @@ function spring({ from, to, velocity = 0, duration = 0.5, bounce = 0, onUpdate, 
 const lightCache = new Map();
 async function lightsOf(url) {
   if (!url) return null;
+  const known = skins.find((x) => x.i === url)?.p;
+  if (known?.length) return known.map((h) => `rgb(${parseInt(h.slice(0, 2), 16)} ${parseInt(h.slice(2, 4), 16)} ${parseInt(h.slice(4, 6), 16)})`);
   if (lightCache.has(url)) return lightCache.get(url);
   const job = (async () => {
     const img = new Image();

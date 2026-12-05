@@ -12,7 +12,8 @@ import { dripCommand, listenForPanel } from "./panel.ts";
 import { drain, inFlight } from "./inflight.ts";
 import { loadConfig } from "./config.ts";
 import { createHttp, serveHttp } from "./http.ts";
-import { createWeb, webKey } from "./web.ts";
+import { createWeb, webKey, webSkins } from "./web.ts";
+import { createPalettes } from "./palette.ts";
 import { createMatchLog } from "./matchLog.ts";
 import { createLock } from "./lock.ts";
 import { Events } from "discord.js";
@@ -294,6 +295,8 @@ const recapScheduler = recapOn ? startRecaps() : null;
 
 // Every tracked player's matches, for the web page's stats (src/matchLog.ts).
 const matchLog = createMatchLog("data/matches.jsonl");
+// Each skin picture's own colours for the web page's cards, worked out once in the background.
+const palettes = createPalettes("data/palettes.json");
 
 // The wishlist web page: live search with pictures, behind a private link from ♥ Wishlist.
 const web =
@@ -328,11 +331,14 @@ const web =
             return recapActions.trigger(userId, action);
           },
         },
+        palette: palettes.get,
+        paletteVersion: palettes.version,
         webDir: "web",
         fontDir: process.env.FONT_DIR ?? "fonts",
       })
     : null;
 const webServer = web ? serveHttp(config.WEB_PORT, web.handle) : null;
+if (web) void palettes.fill(webSkins(catalog).flatMap((s) => (s.i ? [s.i] : [])));
 if (config.WEB_URL && !config.TOKEN_KEY) log.warn("WEB_URL is set but TOKEN_KEY isn't: the wishlist page is off");
 
 // /drip: the panel, and the menus under shop posts.

@@ -113,6 +113,14 @@ function wasm(): Promise<void> {
   return wasmPromise;
 }
 
+/** A PNG decoded to a small RGBA grid (size x size, letterboxed), through the renderer the cards already use. */
+export async function pixelsOf(png: Uint8Array, size = 40): Promise<Uint8Array> {
+  await wasm();
+  const href = `data:image/png;base64,${Buffer.from(png).toString("base64")}`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><image width="${size}" height="${size}" preserveAspectRatio="xMidYMid meet" xlink:href="${href}"/></svg>`;
+  return new Resvg(svg).render().pixels;
+}
+
 // ---------- characters the bundled fonts don't have ----------
 // Riot IDs can be in any script (CJK, Thai, symbols, emoji). Satori asks for what it can't draw; the
 // glyphs come from Google Fonts' Noto families, subset to just those characters, and emoji from

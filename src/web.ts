@@ -45,6 +45,9 @@ export interface WebDeps {
   fontDir: string;
   now?: () => number;
   fetch?: typeof fetch;
+  /** Each picture's own colours (src/palette.ts), when worked out. */
+  palette?: (url: string | null) => string[] | undefined;
+  paletteVersion?: () => number;
 }
 
 /** A store skin as the page gets it: short keys, about 1,400 of them. */
@@ -61,6 +64,8 @@ export interface WebSkin {
   c: string | null;
   /** Picture URL (valorant-api's media host), or null. */
   i: string | null;
+  /** The picture's own colours ("rrggbb", strongest first), once worked out. */
+  p?: string[];
 }
 
 const MEDIA = "https://media.valorant-api.com/";
@@ -126,12 +131,14 @@ export function skinDetail(catalog: Catalog | null, name: string) {
 }
 
 /** Store skins for the page: the base level the shop sells, with line, rarity and picture. Pure. */
-export function webSkins(catalog: Catalog | null): WebSkin[] {
+export function webSkins(catalog: Catalog | null, palette?: (url: string | null) => string[] | undefined): WebSkin[] {
   const out = new Map<string, WebSkin>();
   for (const s of Object.values(catalog?.skins ?? {})) {
     if (s.level !== 1 || !s.tier || out.has(s.name)) continue;
     const tier = catalog?.tiers[s.tier];
-    out.set(s.name, { n: s.name, w: s.weapon, l: s.collection, r: tier?.name ?? null, c: tier?.color ?? null, i: s.icon?.startsWith(MEDIA) ? s.icon : null });
+    const i = s.icon?.startsWith(MEDIA) ? s.icon : null;
+    const p = palette?.(i);
+    out.set(s.name, { n: s.name, w: s.weapon, l: s.collection, r: tier?.name ?? null, c: tier?.color ?? null, i, ...(p?.length ? { p } : {}) });
   }
   return [...out.values()].sort((a, b) => a.n.localeCompare(b.n));
 }
@@ -149,7 +156,7 @@ export function createWeb(deps: WebDeps): Web {
   const now = deps.now ?? Date.now;
   /** Link nonces already traded for a session, until they expire anyway. */
   const used = new Map<string, number>();
-  let skinsCache: { catalog: Catalog | null; body: string } | null = null;
+  let skinsCache: { catalog: Catalog | null; version: number; body: string } | null = null;
   const fetchFn = deps.fetch ?? fetch;
   /** A video's download size from Riot's CDN headers, asked once per URL. */
   const sizes = new Map<string, Promise<number | null>>();
@@ -220,7 +227,8 @@ export function createWeb(deps: WebDeps): Web {
         if (!userId) return json({ error: "expired", message: S().actExpired }, 401);
         if (path === "/api/skins" && req.method === "GET") {
           const catalog = deps.catalog();
-          if (skinsCache?.catalog !== catalog) skinsCache = { catalog, body: JSON.stringify(webSkins(catalog)) };
+          const version = deps.paletteVersion?.() ?? 0;
+          if (skinsCache?.catalog !== catalog || skinsCache.version !== version) skinsCache = { catalog, version, body: JSON.stringify(webSkins(catalog, deps.palette)) };
           return new Response(skinsCache.body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "private, max-age=600", ...SECURITY_HEADERS } });
         }
         if (path === "/api/skin" && req.method === "GET") {
