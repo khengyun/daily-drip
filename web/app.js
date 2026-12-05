@@ -531,8 +531,9 @@ async function openStage(name, fromImg) {
   el.innerHTML = `
     <div class="scrim"></div>
     <div class="stage-in">
-      <div class="hero"><img class="hero-img" alt="" src="${esc(s.i ?? "")}"></div>
+      <figure class="reel"><div class="reel-note overline">${esc(T.actLoading)}</div></figure>
       <div class="info">
+        <div class="hero"><img class="hero-img" alt="" src="${esc(s.i ?? "")}"></div>
         <div class="meta"><span class="chip" style="${rc(s)}">${esc(s.r ?? "")}</span><span class="overline">${esc(s.l ? `${s.l} · ${s.w}` : s.w)}</span></div>
         <h2 class="title">${esc(s.n)}</h2>
         <div class="acts">
@@ -540,7 +541,6 @@ async function openStage(name, fromImg) {
           ${owned ? `<span class="flag own big">${esc(T.stageOwned)}</span>` : ""}
         </div>
         <div class="who-has" hidden></div>
-        <figure class="reel"><div class="reel-note overline">${esc(T.actLoading)}</div></figure>
         <div class="levels" hidden></div>
       </div>
       <button class="x" aria-label="${esc(T.stageClose)}">${ICON.close("i")}</button>
@@ -550,6 +550,7 @@ async function openStage(name, fromImg) {
   const hero = $(".hero-img", el);
   const scrim = $(".scrim", el);
   const info = $(".info", el);
+  const reelEl = $(".reel", el);
   void light(s.i, 2);
 
   // Where the art starts (its tile) and lands (the hero), as a transform on the hero.
@@ -567,8 +568,10 @@ async function openStage(name, fromImg) {
     hero.style.transform = `translate(${x}px, ${y}px) scale(${sc})`;
     const fade = Math.min(1, q) * (1 - Math.min(0.85, Math.max(0, drag.y) / 500));
     scrim.style.opacity = String(fade);
-    info.style.opacity = String(Math.max(0, (q - 0.35) / 0.65) * (1 - Math.min(1, Math.max(0, drag.y) / 240)));
-    info.style.transform = `translateY(${(1 - Math.min(1, q)) * 24}px)`;
+    const rest = Math.max(0, (q - 0.35) / 0.65) * (1 - Math.min(1, Math.max(0, drag.y) / 240));
+    for (const child of info.children) if (!child.classList.contains("hero")) { child.style.opacity = String(rest); child.style.transform = `translateY(${(1 - Math.min(1, q)) * 24}px)`; }
+    reelEl.style.opacity = String(rest);
+    reelEl.style.transform = `translateY(${(1 - Math.min(1, q)) * 32}px) scale(${0.97 + 0.03 * Math.min(1, q)})`;
   };
   const go = (target, velocity, opts = {}) => {
     anim?.stop();
@@ -587,7 +590,8 @@ async function openStage(name, fromImg) {
     if (!el.isConnected) return;
     const reel = $(".reel", el);
     const play = (url) => {
-      reel.innerHTML = url ? `<video src="${esc(url)}" autoplay muted loop playsinline preload="metadata"></video>` : `<div class="reel-note overline">${esc(T.stageNoVideo)}</div>`;
+      reel.classList.toggle("none", !url);
+      reel.innerHTML = url ? `<video src="${esc(url)}" autoplay muted loop playsinline preload="auto"></video>` : `<div class="reel-note overline">${esc(T.stageNoVideo)}</div>`;
     };
     play(body.video);
     const lv = body.levels.filter((l) => l.level > 1 || l.video);
@@ -611,10 +615,12 @@ async function openStage(name, fromImg) {
   }).catch(() => { const r = $(".reel", el); if (r) r.innerHTML = ""; });
 
   // Drag down to dismiss: the art follows the finger, rubber-banded upward; a flick is projected forward.
-  let start = null, hist = [];
+  let start = null, hist = [], downAt = null, downOn = null;
   el.addEventListener("pointerdown", (e) => {
     if (e.target.closest("button, video, .levels")) return;
     anim?.stop();
+    downAt = { x: e.clientX, y: e.clientY };
+    downOn = e.target;
     start = { x: e.clientX - drag.x, y: e.clientY - drag.y };
     hist = [{ t: performance.now(), y: e.clientY }];
     el.setPointerCapture(e.pointerId);
@@ -627,9 +633,12 @@ async function openStage(name, fromImg) {
     hist = hist.filter((h) => performance.now() - h.t < 100);
     paint();
   });
-  const release = () => {
+  const release = (e) => {
     if (!start) return;
     start = null;
+    // A still press outside the stage's content is a click outside: close.
+    const still = downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 6;
+    if (still && !downOn?.closest(".info > *, .reel")) return void close(0);
     const a = hist[0], b = hist[hist.length - 1];
     const vy = a && b && b.t > a.t ? ((b.y - a.y) / (b.t - a.t)) * 1000 : 0;
     const projected = drag.y + (vy / 1000) * (0.998 / (1 - 0.998));
@@ -637,7 +646,9 @@ async function openStage(name, fromImg) {
     else {
       // Spring the drag offset home with no bounce (a tap's damping).
       const d0 = { ...drag };
-      anim = spring({ from: 1, to: 0, duration: 0.45, onUpdate: (k) => ((drag = { x: d0.x * k, y: d0.y * k }), paint()) });
+      spring({ from: 1, to: 0, duration: 0.45, onUpdate: (k) => ((drag = { x: d0.x * k, y: d0.y * k }), paint()) });
+      // Finish an opening the press interrupted, from where it was.
+      if (p < 1) go(1, 0);
     }
   };
   el.addEventListener("pointerup", release);
