@@ -63,6 +63,8 @@ export interface WebSkin {
 }
 
 const MEDIA = "https://media.valorant-api.com/";
+/** Riot's skin preview videos. */
+const VIDEO = "https://valorant.dyn.riotcdn.net/";
 const FONT_FILE = /^\/fonts\/(BricolageGrotesque-ExtraBold|Geist-Regular|Geist-Medium|Geist-SemiBold|GeistMono-Regular|GeistMono-SemiBold)\.ttf$/;
 
 /** The page's words, from the strings table (so the lines file can translate them). */
@@ -70,12 +72,13 @@ const PAGE_STRINGS = [
   "actTitle", "actSearch", "actNoMatch", "actWatch", "actWatchCount", "actFull", "actLoading", "actOutside", "actExpired",
   "actFailed", "actResults", "actMoreResults", "actToday", "actNoToday", "actReset", "actSuggest", "actRarest", "actRemove", "wishInShop", "actAdded",
   "actRemoved", "actNotLinked", "actRecapsOff",
+  "stageAdd", "stageOn", "stageInShops", "stageYou", "stageOwned", "stageLevels", "stageLevel", "stageBase", "stageNoVideo", "stageClose",
   "navWishlist", "navCollection", "navShops", "navStats", "navSettings", "colTitle", "colOwned", "colNone", "colOwnedMark", "shopsTitle", "shopsNone", "shopsYou", "nightTitle", "nightLeft", "statsTitle", "statsNone", "statsEveryone", "statsMatches", "statsWin", "statsAcs", "statsKd", "statsHs", "statsAcsChart", "statsAgents", "statsMaps", "setTitle", "setRecaps", "setRecapsHint", "setOn", "setOff", "setTrigger", "setPresence", "setPoll", "setLeave", "setNotOnRoster", "setJoin", "setDead", "setLinked",
 ] as const satisfies readonly (keyof Strings)[];
 
 /** No scripts or connections but our own; pictures from valorant-api; never framed. */
 const SECURITY_HEADERS = {
-  "content-security-policy": `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${MEDIA}; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+  "content-security-policy": `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${MEDIA}; media-src ${VIDEO}; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
 };
@@ -103,6 +106,21 @@ export function readToken(key: Uint8Array, kind: "l" | "s", token: string, now: 
   if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
   const expires = Number(m[3]);
   return expires > now ? { userId: m[2] as string, nonce: m[4] as string, expires } : null;
+}
+
+/** One skin for the stage: its levels with what each adds and its preview video. Null when unknown. Pure. */
+export function skinDetail(catalog: Catalog | null, name: string) {
+  const levels = Object.values(catalog?.skins ?? {})
+    .filter((s) => s.name.toLowerCase() === name.toLowerCase())
+    .sort((a, b) => a.level - b.level);
+  const base = levels.find((s) => s.level === 1) ?? levels[0];
+  if (!base) return null;
+  const video = (u: string | null) => (u?.startsWith(VIDEO) ? u : null);
+  return {
+    name: base.name,
+    video: video(base.video),
+    levels: levels.map((s) => ({ level: s.level, item: s.levelItem, video: video(s.levelVideo) })),
+  };
 }
 
 /** Store skins for the page: the base level the shop sells, with line, rarity and picture. Pure. */
@@ -187,6 +205,14 @@ export function createWeb(deps: WebDeps): Web {
           const catalog = deps.catalog();
           if (skinsCache?.catalog !== catalog) skinsCache = { catalog, body: JSON.stringify(webSkins(catalog)) };
           return new Response(skinsCache.body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "private, max-age=600", ...SECURITY_HEADERS } });
+        }
+        if (path === "/api/skin" && req.method === "GET") {
+          const name = new URL(req.url).searchParams.get("name") ?? "";
+          const detail = skinDetail(deps.catalog(), name.slice(0, 80));
+          if (!detail) return json({ error: "unknown skin" }, 404);
+          // Who has it in today's shop, by first name only.
+          const today = deps.shops().filter((s) => s.snapshot.offers.some((o) => o.name.toLowerCase() === detail.name.toLowerCase()));
+          return json({ ...detail, inShops: today.map((s) => (s.userId === userId ? null : (s.name?.split("#")[0] ?? "?"))) });
         }
         const shop = deps.shopFor(userId);
         if (!shop) return json({ error: "not linked", message: S().actNotLinked }, 403);

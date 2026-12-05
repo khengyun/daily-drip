@@ -40,11 +40,16 @@ const rarityRank = (r) => {
 };
 const two = (n) => String(n).padStart(2, "0");
 const rc = (s) => (s?.c ? `--rc:#${s.c}` : "");
+/** A label that rolls up on hover (Enhalation): the text, and a copy waiting below it. */
+const roll = (label) => `<span class="roll" data-t="${esc(label)}"><span>${esc(label)}</span></span>`;
+let justAdded = null;
 
 let toastTimer = 0;
 function toast(text, bad = false) {
   const el = $("#toast");
   el.textContent = text;
+  el.className = "toast";
+  void el.offsetWidth;
   el.className = `toast on${bad ? " bad" : ""}`;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (el.className = "toast"), 2400);
@@ -116,15 +121,18 @@ function grouped(list) {
 
 // ---------- drawing ----------
 
+let cascade = 0;
 function tile(s, mark, hit, cls = "", vp = null) {
   const owned = ownedSet().has(fold(s.n));
-  return `<button class="tile ${mark} ${hit ? "hit" : ""} ${owned ? "owned" : ""} ${cls}" data-skin="${esc(s.n)}" aria-pressed="${mark === "mine"}" title="${esc(s.n)}">
-    ${ICON.heart("i s")}
+  const just = justAdded && fold(justAdded) === fold(s.n) ? "just" : "";
+  return `<div class="tile ${mark} ${hit ? "hit" : ""} ${owned ? "owned" : ""} ${just} ${cls}" style="--i:${cascade++}">
+    <button class="open" data-open="${esc(s.n)}" aria-label="${esc(s.n)}"></button>
+    <button class="heart" data-skin="${esc(s.n)}" aria-pressed="${mark === "mine"}" aria-label="${esc(mark === "mine" ? T.stageOn : T.stageAdd)}">${ICON.heart("i s")}</button>
     <span class="art">${s.i ? `<img loading="lazy" decoding="async" alt="" src="${esc(s.i)}">` : ""}</span>
     <span class="nm">${esc(s.n)}</span>
     <span class="gn">${esc(s.w)}${vp ? ` · <b class="vp">${vp.toLocaleString()} VP</b>` : ""}</span>
     ${hit ? `<span class="flag">${esc(T.wishInShop)}</span>` : owned ? `<span class="flag own">${esc(T.colOwnedMark)}</span>` : ""}
-  </button>`;
+  </div>`;
 }
 
 function renderResults() {
@@ -137,6 +145,7 @@ function renderResults() {
   const pats = patterns();
   const today = todaySet();
   box.hidden = false;
+  cascade = 0;
   if (!q) {
     // Nothing typed: complete the sets already started, or (an empty list) the rarest skins.
     const lines = new Set([...state.entries.filter(isExact).map((e) => byName.get(fold(e))?.l), ...skins.filter((s) => pats.some((p) => fold(s.n).includes(fold(p)))).map((s) => s.l)].filter(Boolean));
@@ -155,7 +164,7 @@ function renderResults() {
   const found = search(q);
   const inNames = found.filter(({ s }) => fold(s.n).includes(fold(q))).length;
   const canWatch = q.length >= 2 && !state.entries.some((e) => fold(e) === fold(q)) && (inNames > 1 || found.length === 0);
-  const watch = canWatch ? `<button class="watch" data-watch="${esc(q)}">${ICON.eye()}${esc(fill(T.actWatch, { q }))}</button>` : "";
+  const watch = canWatch ? `<button class="watch" data-watch="${esc(q)}">${ICON.eye()}${roll(fill(T.actWatch, { q }))}</button>` : "";
   const count = found.length > MAX_TILES ? fill(T.actMoreResults, { shown: MAX_TILES, n: found.length }) : fill(T.actResults, { n: found.length });
   if (!found.length) {
     box.innerHTML = `<div class="rhead"><span>${esc(count)}</span>${watch}</div><div class="none">${esc(fill(T.actNoMatch, { q }))}</div>`;
@@ -194,7 +203,8 @@ function renderBoard() {
     n++;
     const hit = today.has(fold(s.n));
     const size = hit ? "big" : rarityRank(s.r) <= 1 ? "w2" : "";
-    return `<div class="slot ${size} ${hit ? "hit" : ""}" data-slot="${esc(s.n)}">
+    const just = justAdded && fold(justAdded) === fold(s.n) ? "just" : "";
+    return `<div class="slot ${size} ${hit ? "hit" : ""} ${just}" style="--i:${n - 1}" data-slot="${esc(s.n)}" data-open="${esc(s.n)}">
       <div class="top"><span class="chip" style="${rc(s)}">${esc(hit ? T.wishInShop : (s.r ?? ""))}</span><span class="no">${two(n)}</span></div>
       <div class="art">${s.i ? `<img alt="" src="${esc(s.i)}">` : ""}</div>
       <div class="nm">${esc(s.n)}</div>
@@ -258,6 +268,7 @@ function renderSection() {
 }
 
 function collectionHtml() {
+  cascade = 0;
   if (!state.owned) return `<div class="view-note panel">${esc(T.colNone)}</div>`;
   const owned = ownedSet();
   const exact = exactSet();
@@ -286,6 +297,7 @@ function collectionHtml() {
 }
 
 function shopsHtml(list) {
+  cascade = 0;
   const night = state.night;
   const left = (iso) => { const ms = Date.parse(iso) - Date.now(); return `${Math.floor(ms / 86_400_000)}d ${Math.floor((ms % 86_400_000) / 3_600_000)}h`; };
   const nightHtml = night
@@ -318,7 +330,7 @@ function statsHtml(rows) {
   const sum = (xs) => xs.reduce((a, b) => a + (b ?? 0), 0);
   const fmt = (x, d = 0) => (x === null || Number.isNaN(x) ? "–" : x.toFixed(d));
   const nm = (p) => esc((p.name ?? "?").split("#")[0]);
-  const chips = `<div class="who"><button data-who="all" aria-current="${statsWho === "all"}">${esc(T.statsEveryone)}</button>${list.map((p) => `<button data-who="${esc(p.puuid)}" aria-current="${statsWho === p.puuid}"><i style="background:${p.color}"></i>${nm(p)}</button>`).join("")}</div>`;
+  const chips = `<div class="who"><i class="pill" aria-hidden="true"></i><button data-who="all" aria-current="${statsWho === "all"}">${roll(T.statsEveryone)}</button>${list.map((p) => `<button data-who="${esc(p.puuid)}" aria-current="${statsWho === p.puuid}"><i style="background:${p.color}"></i>${roll((p.name ?? "?").split("#")[0])}</button>`).join("")}</div>`;
   const table = `<table class="table"><thead><tr><th></th><th>${esc(T.statsMatches)}</th><th>${esc(T.statsWin)}</th><th>${esc(T.statsAcs)}</th><th>${esc(T.statsKd)}</th><th>${esc(T.statsHs)}</th></tr></thead><tbody>${shown
     .map((p) => { const r = p.rows; const wins = r.filter((x) => x.result === "win").length; const kd = sum(r.map((x) => x.kills)) / Math.max(1, sum(r.map((x) => x.deaths)));
       return `<tr><td><i style="background:${p.color}"></i>${nm(p)}</td><td>${r.length}</td><td>${fmt((wins / r.length) * 100)}%</td><td>${fmt(avg(r.map((x) => x.acs)))}</td><td>${fmt(kd, 2)}</td><td>${fmt(avg(r.map((x) => x.hs)))}%</td></tr>`; })
@@ -340,14 +352,14 @@ function statsHtml(rows) {
 }
 
 function settingsHtml(s) {
-  const seg = (name, value, options) => `<div class="seg" role="radiogroup">${options.map(([v, label]) => `<button role="radio" data-set="${v}" aria-checked="${value === v}">${esc(label)}</button>`).join("")}</div>`;
+  const seg = (name, value, options) => `<div class="seg" role="radiogroup"><i class="pill" aria-hidden="true"></i>${options.map(([v, label]) => `<button role="radio" data-set="${v}" aria-checked="${value === v}">${roll(label)}</button>`).join("")}</div>`;
   const recap = s.recap;
   return `<div class="view-head"><h2>${esc(T.setTitle)}</h2></div><div class="settings">
     <section class="panel row-set"><div><div class="label">${esc(T.setLinked)}</div>${s.dead ? `<div class="warn">${esc(T.setDead)}</div>` : ""}</div></section>
     ${s.recapsOn ? `<section class="panel row-set"><div><div class="label">${esc(T.setRecaps)}</div><div class="hint">${esc(T.setRecapsHint)}</div></div>
-      ${recap ? seg("recap", recap.enabled ? "on" : "off", [["on", T.setOn], ["off", T.setOff]]) : `<button class="btn" data-set="on">${esc(T.setJoin)}</button>`}</section>
+      ${recap ? seg("recap", recap.enabled ? "on" : "off", [["on", T.setOn], ["off", T.setOff]]) : `<button class="btn" data-set="on">${roll(T.setJoin)}</button>`}</section>
       ${recap ? `<section class="panel row-set"><div><div class="label">${esc(T.setTrigger)}</div></div>${seg("trigger", recap.trigger, [["presence", T.setPresence], ["poll", T.setPoll]])}</section>
-      <section class="panel row-set"><div></div><button class="btn danger" data-set="leave">${esc(T.setLeave)}</button></section>` : ""}` : `<section class="panel row-set"><div class="hint">${esc(T.actRecapsOff)}</div></section>`}
+      <section class="panel row-set"><div></div><button class="btn danger" data-set="leave">${roll(T.setLeave)}</button></section>` : ""}` : `<section class="panel row-set"><div class="hint">${esc(T.actRecapsOff)}</div></section>`}
   </div>`;
 }
 
@@ -377,6 +389,286 @@ function tickReset() {
   el.style.setProperty("--left", (left / DAY).toFixed(4));
 }
 
+/** Pointer motion, delegated: the sheen follows the pointer, the warm core leans 3px toward it, and a pill glides under the hovered item of a group. */
+let hovered = null;
+function pointerMotion() {
+  let last = null;
+  addEventListener("pointermove", (e) => {
+    const el = e.target.closest?.(".tile, .slot");
+    if (last && last !== el) last.style.removeProperty("--lx"), last.style.removeProperty("--ly");
+    last = el;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      el.style.setProperty("--mx", `${e.clientX - r.left}px`);
+      el.style.setProperty("--my", `${e.clientY - r.top}px`);
+      if (el.classList.contains("hit")) {
+        el.style.setProperty("--lx", `${((e.clientX - r.left) / r.width - 0.5) * 6}px`);
+        el.style.setProperty("--ly", `${((e.clientY - r.top) / r.height - 0.5) * 6}px`);
+      }
+    }
+    if (!stage && el !== hovered) {
+      hovered = el;
+      clearTimeout(lightTimer);
+      const img = el && $("img", el);
+      lightTimer = setTimeout(() => void light(img?.src ?? null), img ? 260 : 600);
+    }
+    const item = e.target.closest?.(".tabs button, .seg button, .who button");
+    for (const group of document.querySelectorAll(".tabs, .seg, .who")) {
+      const pill = group.querySelector(":scope > .pill");
+      if (!pill) continue;
+      if (item && group.contains(item)) {
+        const g = group.getBoundingClientRect();
+        const r = item.getBoundingClientRect();
+        // Entering the group: the pill appears under the item in place; only moves between items glide.
+        const entering = pill.style.getPropertyValue("--po") !== "1";
+        if (entering) pill.classList.add("place");
+        pill.style.setProperty("--px", `${r.left - g.left}px`);
+        pill.style.setProperty("--pw", String(r.width));
+        pill.style.top = `${r.top - g.top}px`;
+        if (entering) void pill.offsetWidth, pill.classList.remove("place");
+        pill.style.setProperty("--po", "1");
+      } else pill.style.setProperty("--po", "0");
+    }
+  }, { passive: true });
+}
+
+// ---------- motion: Apple-style springs ----------
+// Duration + bounce (WWDC23 "Animate with springs"): ω = 2π/duration, ζ = 1 − bounce. Integrated per
+// frame, so an animation can be retargeted mid-flight and keep its velocity (WWDC18 "Designing Fluid
+// Interfaces"). smooth = 0.5s/0, snappy = 0.5s/0.15.
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function spring({ from, to, velocity = 0, duration = 0.5, bounce = 0, onUpdate, onDone }) {
+  const w = (2 * Math.PI) / duration;
+  const k = w * w;
+  const c = 2 * (1 - bounce) * w;
+  let x = from, v = velocity, last = performance.now(), raf = 0, done = false;
+  const step = (now) => {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const n = Math.max(1, Math.ceil(dt / 0.004));
+    for (let i = 0; i < n; i++) {
+      v += (-k * (x - to) - c * v) * (dt / n);
+      x += v * (dt / n);
+    }
+    if (Math.abs(x - to) < 0.0008 && Math.abs(v) < 0.02) {
+      x = to; v = 0; done = true;
+      onUpdate(x, v);
+      return void onDone?.();
+    }
+    onUpdate(x, v);
+    raf = requestAnimationFrame(step);
+  };
+  raf = requestAnimationFrame(step);
+  return { stop: () => cancelAnimationFrame(raf), get x() { return x; }, get v() { return v; }, get done() { return done; } };
+}
+
+// ---------- the art lights the room ----------
+// The halo's lights take their colours from the skin in view: sampled from its own picture
+// (valorant-api serves it with access-control-allow-origin: *), the most saturated hues first.
+const lightCache = new Map();
+async function lightsOf(url) {
+  if (!url) return null;
+  if (lightCache.has(url)) return lightCache.get(url);
+  const job = (async () => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    // Its own address: the page's plain <img> copy is cached without the CORS header, and reusing it fails.
+    img.src = `${url}?light`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = c.height = 48;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(img, 0, 0, 48, 48);
+    const px = g.getImageData(0, 0, 48, 48).data;
+    const bins = Array.from({ length: 12 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+    for (let i = 0; i < px.length; i += 4) {
+      const [r, gg, b, a] = [px[i], px[i + 1], px[i + 2], px[i + 3]];
+      if (a < 160) continue;
+      const max = Math.max(r, gg, b), min = Math.min(r, gg, b);
+      const sat = max ? (max - min) / max : 0;
+      if (sat < 0.25 || max < 50) continue;
+      let h = max === min ? 0 : max === r ? ((gg - b) / (max - min)) % 6 : max === gg ? (b - r) / (max - min) + 2 : (r - gg) / (max - min) + 4;
+      h = (h * 60 + 360) % 360;
+      const bin = bins[Math.floor(h / 30)];
+      const w = sat * sat * (max / 255);
+      bin.w += w; bin.r += r * w; bin.g += gg * w; bin.b += b * w;
+    }
+    const top = bins.filter((b) => b.w > 0.5).sort((a, b) => b.w - a.w).slice(0, 3).map((b) => `rgb(${Math.round(b.r / b.w)} ${Math.round(b.g / b.w)} ${Math.round(b.b / b.w)})`);
+    return top.length ? top : null;
+  })().catch(() => null);
+  lightCache.set(url, job);
+  return job;
+}
+let lightTimer = 0;
+async function light(url, strength = 1) {
+  clearTimeout(lightTimer);
+  const root = document.documentElement;
+  if (!url) return void root.classList.remove("lit", "lit-strong");
+  const colors = await lightsOf(url);
+  if (!colors) return;
+  root.style.setProperty("--l1", colors[0]);
+  root.style.setProperty("--l2", colors[1] ?? colors[0]);
+  root.style.setProperty("--l3", colors[2] ?? colors[1] ?? colors[0]);
+  root.classList.add("lit");
+  root.classList.toggle("lit-strong", strength > 1);
+}
+
+// ---------- the stage: a skin zooms out of its tile (iOS 18's zoom transition) ----------
+let stage = null;
+async function openStage(name, fromImg) {
+  const s = byName.get(fold(name));
+  if (!s) return;
+  if (stage) stage.close(0);
+  const exact = exactSet();
+  const owned = ownedSet().has(fold(s.n));
+  const mine = exact.has(fold(s.n));
+  const color = s.c ? `#${s.c}` : "var(--accent)";
+  const el = document.createElement("div");
+  el.className = "stage";
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-modal", "true");
+  el.setAttribute("aria-label", s.n);
+  el.innerHTML = `
+    <div class="scrim"></div>
+    <div class="stage-in">
+      <div class="hero"><img class="hero-img" alt="" src="${esc(s.i ?? "")}"></div>
+      <div class="info">
+        <div class="meta"><span class="chip" style="${rc(s)}">${esc(s.r ?? "")}</span><span class="overline">${esc(s.l ? `${s.l} · ${s.w}` : s.w)}</span></div>
+        <h2 class="title">${esc(s.n)}</h2>
+        <div class="acts">
+          <button class="want ${mine ? "on" : ""}" data-skin="${esc(s.n)}">${ICON.heart("i")}${roll(mine ? T.stageOn : T.stageAdd)}</button>
+          ${owned ? `<span class="flag own big">${esc(T.stageOwned)}</span>` : ""}
+        </div>
+        <div class="who-has" hidden></div>
+        <figure class="reel"><div class="reel-note overline">${esc(T.actLoading)}</div></figure>
+        <div class="levels" hidden></div>
+      </div>
+      <button class="x" aria-label="${esc(T.stageClose)}">${ICON.close("i")}</button>
+    </div>`;
+  document.body.append(el);
+  document.documentElement.classList.add("staged");
+  const hero = $(".hero-img", el);
+  const scrim = $(".scrim", el);
+  const info = $(".info", el);
+  void light(s.i, 2);
+
+  // Where the art starts (its tile) and lands (the hero), as a transform on the hero.
+  await (hero.decode?.().catch(() => null));
+  const src = fromImg?.getBoundingClientRect();
+  const dst = hero.getBoundingClientRect();
+  const from = src && src.width && fromImg.isConnected ? { x: src.left + src.width / 2 - (dst.left + dst.width / 2), y: src.top + src.height / 2 - (dst.top + dst.height / 2), s: Math.min(src.width / dst.width, src.height / dst.height) } : { x: 0, y: 40, s: 0.92 };
+  if (fromImg) fromImg.style.opacity = "0";
+  let p = 0, drag = { x: 0, y: 0 }, anim = null;
+  const paint = () => {
+    const q = Math.max(0, p);
+    const x = from.x * (1 - p) + drag.x;
+    const y = from.y * (1 - p) + drag.y;
+    const sc = from.s + (1 - from.s) * p - Math.max(0, drag.y) / 2400;
+    hero.style.transform = `translate(${x}px, ${y}px) scale(${sc})`;
+    const fade = Math.min(1, q) * (1 - Math.min(0.85, Math.max(0, drag.y) / 500));
+    scrim.style.opacity = String(fade);
+    info.style.opacity = String(Math.max(0, (q - 0.35) / 0.65) * (1 - Math.min(1, Math.max(0, drag.y) / 240)));
+    info.style.transform = `translateY(${(1 - Math.min(1, q)) * 24}px)`;
+  };
+  const go = (target, velocity, opts = {}) => {
+    anim?.stop();
+    if (reduced()) {
+      p = target;
+      paint();
+      return void opts.onDone?.();
+    }
+    anim = spring({ from: p, to: target, velocity, duration: 0.5, bounce: opts.bounce ?? 0, onUpdate: (x) => ((p = x), paint()), onDone: opts.onDone });
+  };
+  paint();
+  go(1, 0);
+
+  // The stage's own content: levels, the preview video, who has it today.
+  api(`/api/skin?name=${encodeURIComponent(s.n)}`).then(({ body }) => {
+    if (!el.isConnected) return;
+    const reel = $(".reel", el);
+    const play = (url) => {
+      reel.innerHTML = url ? `<video src="${esc(url)}" autoplay muted loop playsinline preload="metadata"></video>` : `<div class="reel-note overline">${esc(T.stageNoVideo)}</div>`;
+    };
+    play(body.video);
+    const lv = body.levels.filter((l) => l.level > 1 || l.video);
+    if (lv.length > 1) {
+      const box = $(".levels", el);
+      box.hidden = false;
+      box.innerHTML = `<div class="overline">${esc(T.stageLevels)}</div><div class="seg lv">${body.levels.map((l) => `<button data-video="${esc(l.video ?? body.video ?? "")}" aria-checked="false"><b>${l.level}</b>${roll(l.item ?? T.stageBase)}</button>`).join("")}</div>`;
+      box.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-video]");
+        if (!b) return;
+        for (const x of box.querySelectorAll("button")) x.setAttribute("aria-checked", String(x === b));
+        play(b.dataset.video || null);
+      });
+    }
+    const shops = body.inShops ?? [];
+    if (shops.length) {
+      const w = $(".who-has", el);
+      w.hidden = false;
+      w.innerHTML = `<span class="overline">${esc(T.stageInShops)}</span>${shops.map((n) => `<span class="pal">${esc(n ?? T.stageYou)}</span>`).join("")}`;
+    }
+  }).catch(() => { const r = $(".reel", el); if (r) r.innerHTML = ""; });
+
+  // Drag down to dismiss: the art follows the finger, rubber-banded upward; a flick is projected forward.
+  let start = null, hist = [];
+  el.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button, video, .levels")) return;
+    anim?.stop();
+    start = { x: e.clientX - drag.x, y: e.clientY - drag.y };
+    hist = [{ t: performance.now(), y: e.clientY }];
+    el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!start) return;
+    const dy = e.clientY - start.y;
+    drag = { x: (e.clientX - start.x) * 0.5, y: dy < 0 ? -(1 - 1 / ((-dy * 0.55) / 300 + 1)) * 300 : dy };
+    hist.push({ t: performance.now(), y: e.clientY });
+    hist = hist.filter((h) => performance.now() - h.t < 100);
+    paint();
+  });
+  const release = () => {
+    if (!start) return;
+    start = null;
+    const a = hist[0], b = hist[hist.length - 1];
+    const vy = a && b && b.t > a.t ? ((b.y - a.y) / (b.t - a.t)) * 1000 : 0;
+    const projected = drag.y + (vy / 1000) * (0.998 / (1 - 0.998));
+    if (projected > 180 || drag.y > 220) close(vy);
+    else {
+      // Spring the drag offset home with no bounce (a tap's damping).
+      const d0 = { ...drag };
+      anim = spring({ from: 1, to: 0, duration: 0.45, onUpdate: (k) => ((drag = { x: d0.x * k, y: d0.y * k }), paint()) });
+    }
+  };
+  el.addEventListener("pointerup", release);
+  el.addEventListener("pointercancel", release);
+
+  const onKey = (e) => e.key === "Escape" && close(0);
+  addEventListener("keydown", onKey);
+  $(".x", el).addEventListener("click", () => close(0));
+  $(".scrim", el).addEventListener("click", () => close(0));
+
+  function close(vy) {
+    removeEventListener("keydown", onKey);
+    if (stage === api_) stage = null;
+    document.documentElement.classList.remove("staged");
+    void light(null);
+    // A flick hands its speed to the way home (in progress units per second).
+    const dist = Math.max(120, Math.hypot(from.x, from.y));
+    go(0, -Math.max(0, vy) / dist, {
+      onDone: () => {
+        el.remove();
+        if (fromImg) fromImg.style.opacity = "";
+      },
+    });
+    const d0 = { ...drag };
+    if (d0.x || d0.y) spring({ from: 1, to: 0, duration: 0.5, onUpdate: (k) => ((drag = { x: d0.x * k, y: d0.y * k }), paint()) });
+  }
+  const api_ = { close };
+  stage = api_;
+  $(".x", el).focus({ preventScroll: true });
+}
+
 function shell() {
   app.className = "page";
   app.innerHTML = `
@@ -390,7 +682,7 @@ function shell() {
           <button class="clear" aria-label="clear">${ICON.close()}</button><span class="kbd" aria-hidden="true">/</span>
         </label>
       </div>
-      <nav class="tabs" aria-label="sections">${SECTIONS.map((k) => `<button data-section="${k}">${esc(T[`nav${k[0].toUpperCase()}${k.slice(1)}`])}</button>`).join("")}</nav>
+      <nav class="tabs" aria-label="sections"><i class="pill" aria-hidden="true"></i>${SECTIONS.map((k) => `<button data-section="${k}">${roll(T[`nav${k[0].toUpperCase()}${k.slice(1)}`])}</button>`).join("")}</nav>
       <div class="results" id="results" hidden></div>
     </section>
     <section class="margin"><div class="today panel" id="today"></div><div class="reset panel"><span class="lbl"></span><span class="time"></span><div class="bar"><i></i></div></div></section>
@@ -427,8 +719,9 @@ function shell() {
     }
     const set = e.target.closest("[data-set]");
     if (set) return void setting(set.dataset.set);
-    const el = e.target.closest("[data-skin],[data-remove],[data-watch],[data-empty]");
+    const el = e.target.closest("[data-skin],[data-remove],[data-watch],[data-empty],[data-open]");
     if (!el) return;
+    if (el.dataset.open && !el.dataset.skin && !el.dataset.remove) return void openStage(el.dataset.open, $("img", el.closest(".tile, .slot") ?? el));
     if (el.dataset.remove) return void change({ remove: el.dataset.remove });
     if (el.dataset.watch) return void change({ add: el.dataset.watch });
     if ("empty" in el.dataset) {
@@ -438,8 +731,9 @@ function shell() {
     }
     const name = el.dataset.skin;
     const existing = state.entries.find((x) => fold(x) === fold(name));
-    void change(existing ? { remove: existing } : { add: name }, el);
+    void change(existing ? { remove: existing } : { add: name }, el.closest(".tile") ?? el);
   });
+  pointerMotion();
   render();
   go(location.hash.replace(/^#\/?/, ""));
   addEventListener("hashchange", () => go(location.hash.replace(/^#\/?/, "")));
@@ -487,8 +781,16 @@ async function change(what, from) {
   try {
     const { ok, body } = await api("/api/wishlist", { method: "POST", body: JSON.stringify(what) });
     state = body;
+    justAdded = ok && what.add ? what.add : null;
     render();
     if (ok && what.add) fly(fromImg, what.add);
+    if (justAdded) setTimeout(() => (justAdded = null), 900);
+    const want = document.querySelector(".stage .want");
+    if (want && ok) {
+      const on = state.entries.some((x) => fold(x) === fold(want.dataset.skin));
+      want.classList.toggle("on", on);
+      want.innerHTML = `${ICON.heart("i")}${roll(on ? T.stageOn : T.stageAdd)}`;
+    }
     if (ok) toast(fill(what.add ? T.actAdded : T.actRemoved, { entry: what.add ?? what.remove }));
     else toast(body.error, true);
   } catch (err) {

@@ -67,3 +67,11 @@ test("an expired link is refused; someone who isn't linked gets the not-linked a
 test("web skins: one per name (the level the shop sells), with line, rarity and picture", () => {
   expect(webSkins(catalog).map((s) => [s.n, s.w, s.i?.startsWith("https://media.valorant-api.com/")])).toEqual([["Prime Classic", "Classic", true], ["Reaver Vandal", "Vandal", true]]);
 });
+
+test("the stage: a skin's levels and preview videos (Riot's CDN only), and who has it today", async () => {
+  const { skinDetail } = await import("../src/web.ts");
+  const lvl = (level: number, video: string | null, levelVideo: string | null, levelItem: string | null) => ({ name: "Reaver Vandal", weapon: "Vandal", icon: null, tier: "p", collection: "Reaver", video, level, levelItem, levelVideo });
+  const cat = { skins: { a: lvl(1, "https://valorant.dyn.riotcdn.net/x/full.mp4", null, null), b: lvl(2, "https://valorant.dyn.riotcdn.net/x/full.mp4", "https://evil.example/x.mp4", "VFX") }, tiers: {} } as never;
+  expect(skinDetail(cat, "reaver vandal")).toEqual({ name: "Reaver Vandal", video: "https://valorant.dyn.riotcdn.net/x/full.mp4", levels: [{ level: 1, item: null, video: null }, { level: 2, item: "VFX", video: null }] });
+  expect(skinDetail(cat, "nope")).toBeNull();
+});
