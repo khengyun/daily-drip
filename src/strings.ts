@@ -155,7 +155,7 @@ export const DEFAULT_STRINGS = {
   linkWrongAddress: "That doesn't look like the right address. {help}",
   linkCodeUsed: "That sign-in code was already used or has expired. Press **Link Riot account** in `/drip` again and paste the new address right away.",
   linkTaken: "That Riot account is already linked to someone else in this bot.",
-  linkDead: "Your Riot sign-in for the shop bot stopped working (it expired, or you changed your password or signed out everywhere). Link again with `/drip` → **Link Riot account** to keep getting your daily shop.",
+  linkDead: "Your Riot sign-in for the shop bot stopped working (it expired, or you changed your password or signed out everywhere). Press **Link again** in `/drip` to keep getting your daily shop; there's no need to unlink first.",
   recapsOnDone: "Recaps are on: after your matches, a recap card goes in the channel.",
   recapsOffDone: "Recaps are off for you; you stay on the list, so turning them on again is one click.",
   leaveDone: "Done: your Riot ID is no longer followed, and the bot deleted your entry.",
@@ -179,6 +179,13 @@ export const DEFAULT_STRINGS = {
   followExplainer: "**Before you join:** after each of your competitive, unrated and swiftplay matches, the bot posts a recap **in this server's channel**, for everyone to see: your result, agent, K/D/A, ACS, HS%, ADR and RR change, and the match scoreboard. It reads your public match data through HenrikDev; it never signs in as you. **Stop following** in `/drip` stops it and deletes your entry.",
   signInDead: "Their Riot sign-in has run out, so the bot can't read their matches. They can link again in `/drip`.",
   fetchMatchFailed: "Couldn't fetch that match: {error}",
+  btnRelink: "🔄 Link again",
+  deadLine: "**{name}** · the sign-in stopped working: press **Link again**",
+  unlinkedRelink: "Want to link again? Press the button below, or **Link Riot account** in `/drip` any time.",
+  peekMenu: "👀 See someone's shop…",
+  peekNotLinked: "{who} isn't linked to the bot, so it doesn't have their shop.",
+  peekNoShop: "{who}'s shop hasn't been fetched since the last reset yet.",
+
   // ---------- How it works ----------
   helpPanelName: "`/drip` · your panel",
   helpPanelIntro: "Everything about you, in one private panel with buttons:",

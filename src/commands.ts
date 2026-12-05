@@ -195,6 +195,7 @@ export async function handleLinkCommand(interaction: ReplyInteraction, deps: Com
   }
   const start = deps.members.startLink(interaction.user.id);
   if (!start.ok) {
+    log.info("a link was refused before Riot", { member: interaction.user.username, reason: start.reason });
     await interaction.reply({ content: start.reason, flags: MessageFlags.Ephemeral });
     return;
   }
@@ -260,7 +261,10 @@ export async function handleLinkModal(interaction: LinkModalInteraction, deps: C
     text = result.ok
       ? fill(S().linkedDone, { as: result.value.riotName ? fill(S().linkedAs, { name: result.value.riotName }) : "" })
       : result.reason;
+    // Refusals are logged (never the pasted address), so a friend who "can't link" can be helped.
+    if (!result.ok) log.info("a link was refused", { member: interaction.user.username, reason: result.reason });
   } catch (err) {
+    log.warn("a link failed", { member: interaction.user.username, error: err });
     text = redact(fill(S().linkFailed, { error: err instanceof Error ? err.message : String(err) }));
   }
   await interaction.editReply(plain(text));

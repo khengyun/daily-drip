@@ -25,12 +25,12 @@ test("a linked member: their account, shop and wishlist; shop, wishlist, preview
   expect(fields).toContain("**Friend#0001** · linked");
   expect(fields).toContain("<#111>");
   expect(fields).toContain("2 of 25");
-  expect(labels(base)).toEqual(["🛒 My shop", "♥ Wishlist", "▶ Preview a skin", "❓ How it works", "📖 Legend", "Recaps: off", "👥 Who gets recaps", "Unlink"]);
+  expect(labels(base)).toEqual(["🛒 My shop", "♥ Wishlist", "▶ Preview a skin", "❓ How it works", "📖 Legend", "Recaps: off", "👥 Who gets recaps", "🔄 Link again", "Unlink", "👀 See someone's shop…"]);
 });
 
 test("someone not linked: a Link button and Follow my Riot ID; shop and wishlist disabled", () => {
   const v: PanelView = { ...base, account: { kind: "none", riotName: null }, wishlist: null };
-  expect(labels(v)).toEqual(["🛒 My shop", "♥ Wishlist", "▶ Preview a skin", "❓ How it works", "📖 Legend", "🔗 Link Riot account", "Follow my Riot ID", "👥 Who gets recaps"]);
+  expect(labels(v)).toEqual(["🛒 My shop", "♥ Wishlist", "▶ Preview a skin", "❓ How it works", "📖 Legend", "🔗 Link Riot account", "Follow my Riot ID", "👥 Who gets recaps", "👀 See someone's shop…"]);
   const shopButton = panelMessage(v).components[0]!.components[0]!.toJSON() as { disabled?: boolean };
   expect(shopButton.disabled).toBe(true);
 });
@@ -42,7 +42,7 @@ test("recaps on show the trigger; a follower can stop following; the owner gets 
   expect(labels(follower)).toContain("Stop following");
   expect(panelMessage(follower).embeds[0]!.fields!.find((f) => f.name === "Match recaps")!.value).toContain("following **Pal#1**");
   expect(labels({ ...base, isOwner: true, account: { kind: "owner", riotName: "Me#1" } })).toContain("Owner: remove someone's recaps…");
-  expect(labels({ ...base, recaps: false })).toEqual(["🛒 My shop", "♥ Wishlist", "▶ Preview a skin", "❓ How it works", "📖 Legend", "Unlink"]);
+  expect(labels({ ...base, recaps: false })).toEqual(["🛒 My shop", "♥ Wishlist", "▶ Preview a skin", "❓ How it works", "📖 Legend", "🔄 Link again", "Unlink", "👀 See someone's shop…"]);
 });
 
 test("the wishlist view: the list, a remove menu with every entry, add and clear", () => {

@@ -37,7 +37,7 @@ import { type CommandDeps, handleLinkCommand, handleShopCommand, handleUnlinkCom
 import { helpEmbed, type HelpInfo, nextReset } from "./help.ts";
 import { track } from "./inflight.ts";
 import { log } from "./log.ts";
-import { SHOP_PREVIEW_MENU, SHOP_WISH_MENU } from "./notify/discord.ts";
+import { SHOP_PREVIEW_MENU, SHOP_WISH_MENU, shopMessage } from "./notify/discord.ts";
 import { renderLegendCard } from "./notify/recapCard.ts";
 import { LEGEND_BUTTON } from "./notify/recapMessage.ts";
 import type { RecapActions } from "./recapCommands.ts";
@@ -57,6 +57,8 @@ const ID = {
   link: "drip:link",
   unlink: "drip:unlink",
   unlinkYes: "drip:unlink:yes",
+  relink: "drip:relink",
+  peek: "drip:peek",
   recapOn: "drip:recap:on",
   recapOff: "drip:recap:off",
   trigger: "drip:recap:trigger",
@@ -81,6 +83,8 @@ export interface PanelDeps {
   recap: RecapActions | null;
   roster: () => Roster;
   standing: (userId: string) => Standing;
+  /** Whether a member's Riot sign-in is known to have stopped working. */
+  linkDead?: (userId: string) => boolean;
   riotNameOf: (userId: string) => string | null;
   /** Following a Riot ID (HenrikDev) is set up. */
   canFollow: boolean;
@@ -96,7 +100,7 @@ export interface PanelView {
   linking: boolean;
   recaps: boolean;
   canFollow: boolean;
-  account: { kind: Standing["kind"]; riotName: string | null };
+  account: { kind: Standing["kind"]; riotName: string | null; dead?: boolean };
   /** Their roster entry, if any. */
   recap: Pick<RosterEntry, "tier" | "enabled" | "trigger" | "riotName"> | null;
   /** Wishlist size; null without a shop of their own. */
@@ -122,7 +126,7 @@ export function panelMessage(v: PanelView): { content: string; embeds: APIEmbed[
       v.account.kind === "owner"
         ? fill(S().ownerLine, { name: v.account.riotName ?? S().linkedFallback })
         : v.account.kind === "member"
-          ? fill(S().linkedLine, { name: v.account.riotName ?? S().linkedFallback })
+          ? fill(v.account.dead ? S().deadLine : S().linkedLine, { name: v.account.riotName ?? S().linkedFallback })
           : v.linking
             ? S().notLinkedPanel
             : S().noLinking,
@@ -172,8 +176,11 @@ export function panelMessage(v: PanelView): { content: string; embeds: APIEmbed[
     if (r) account.push(button(ID.trigger, r.trigger === "poll" ? S().btnTriggerPoll : S().btnTriggerPresence));
     account.push(button(ID.list, S().btnList));
   }
-  if (v.linking && v.account.kind === "member") account.push(button(ID.unlink, S().btnUnlink, ButtonStyle.Danger));
+  // A member links again without unlinking first: it replaces a sign-in that stopped working.
+  if (v.linking && v.account.kind === "member") account.push(button(ID.relink, S().btnRelink, v.account.dead ? ButtonStyle.Primary : ButtonStyle.Secondary), button(ID.unlink, S().btnUnlink, ButtonStyle.Danger));
   if (account.length) rows.push(row(...account.slice(0, 5)));
+  // Anyone's shop from today's fetch, only for the person asking.
+  rows.push(row(new UserSelectMenuBuilder().setCustomId(ID.peek).setPlaceholder(S().peekMenu)));
   if (v.isOwner && v.recaps) rows.push(row(new UserSelectMenuBuilder().setCustomId(ID.remove).setPlaceholder(S().removeMenu)));
   return { content: "", embeds: [embed], components: rows, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } };
 }
@@ -232,7 +239,7 @@ export function createPanel(deps: PanelDeps) {
       linking: Boolean(deps.commands.members),
       recaps: Boolean(deps.recap),
       canFollow: deps.canFollow,
-      account: { kind: standing.kind, riotName: deps.riotNameOf(userId) },
+      account: { kind: standing.kind, riotName: deps.riotNameOf(userId), dead: deps.linkDead?.(userId) ?? false },
       recap: entry ? { tier: entry.tier, enabled: entry.enabled, trigger: entry.trigger, riotName: entry.riotName } : null,
       wishlist: shop ? shop.getWishlist().length : null,
       shopChannelId: info.shopChannelId,
@@ -298,6 +305,7 @@ export function createPanel(deps: PanelDeps) {
           await i.update({ content: S().postedInChannel, embeds: [], components: [] });
           return;
         case ID.link:
+        case ID.relink:
           await handleLinkCommand(i, deps.commands);
           return;
         case ID.unlink:
@@ -309,6 +317,9 @@ export function createPanel(deps: PanelDeps) {
           return;
         case ID.unlinkYes:
           await handleUnlinkCommand(i, deps.commands);
+          // The way back in, right there: the open panel still shows the old buttons.
+          if (!shopFor(userId, deps.commands) && deps.commands.members)
+            await i.followUp({ content: S().unlinkedRelink, components: [row(button(ID.link, S().btnLink, ButtonStyle.Success))], flags: MessageFlags.Ephemeral });
           return;
         case ID.follow:
           await i.showModal(textModal(ID.followModal, S().followTitle, [{ id: "riot_id", label: S().riotIdLabel, description: S().riotIdHint, placeholder: "Name#TAG", required: true, max: 40 }]));
@@ -351,6 +362,20 @@ export function createPanel(deps: PanelDeps) {
           await i.reply({ content: recap.list(), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
           return;
       }
+      return;
+    }
+
+    if (i.isUserSelectMenu() && i.customId === ID.peek) {
+      const target = i.values[0] ?? "";
+      const who = `<@${target}>`;
+      const shop = shopFor(target, deps.commands);
+      const snapshot = shop ? liveSnapshot(shop, deps.commands) : null;
+      if (!snapshot) {
+        await i.reply({ content: fill(shop ? S().peekNoShop : S().peekNotLinked, { who }), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+        return;
+      }
+      // From today's fetch only: looking never signs in with someone else's account.
+      await i.reply({ ...shopMessage(snapshot, { userId: target, ping: false, riotName: deps.commands.riotName?.(target) ?? null }), flags: MessageFlags.Ephemeral });
       return;
     }
 

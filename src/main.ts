@@ -298,6 +298,7 @@ listenForPanel(client, {
   roster: () => state.recap.roster,
   standing,
   riotNameOf,
+  linkDead: (userId) => Boolean(state.accounts[userId]?.member?.linkDeadNotified),
   canFollow: Boolean(recapOn && config.HENRIK_API_KEY),
   help: () => commandDeps.help?.() ?? { linking: false, recaps: false, shopChannelId: config.DISCORD_CHANNEL_ID, recapChannelId: config.DISCORD_CHANNEL_ID },
   announce: async (content, embeds) => void (await shopPoster.post({ content, embeds, allowedMentions: { parse: [] } })),
@@ -329,6 +330,8 @@ function startRecaps() {
           if (entry.discordUserId === config.DISCORD_OWNER_ID) return authenticate(shopDeps);
           const account = state.accounts[entry.discordUserId];
           if (!memberDeps || !account?.member) throw new LoginDeadError("not linked any more");
+          // Known dead (the member was told to link again): don't knock on Riot with it every poll.
+          if (account.member.linkDeadNotified) throw new LoginDeadError("the sign-in is no longer valid (known; waiting for them to link again)");
           return memberSession(account, memberDeps);
         }),
       ),
