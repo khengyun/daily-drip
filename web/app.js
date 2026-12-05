@@ -166,7 +166,7 @@ function render() {
 function shell() {
   app.className = "wrap";
   app.innerHTML = `
-    <header><h1>${esc(T.actTitle)}</h1><span class="count"></span></header>
+    <header><span class="brand"><img class="logo" src="/logo.png" alt="daily-drip"><h1>${esc(T.actTitle)}</h1></span><span class="count"></span></header>
     <div class="search">
       <label>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>

@@ -135,6 +135,7 @@ export function createWeb(deps: WebDeps): Web {
     try {
       if (req.method === "GET" && (path === "/" || path === "/index.html")) return await file(join(deps.webDir, "index.html"), "text/html; charset=utf-8", "no-cache");
       if (req.method === "GET" && path === "/app.js") return await file(join(deps.webDir, "app.js"), "text/javascript; charset=utf-8", "no-cache");
+      if (req.method === "GET" && (path === "/logo.png" || path === "/favicon.png")) return await file(join(deps.webDir, path.slice(1)), "image/png", "public, max-age=86400");
       if (req.method === "GET" && FONT_FILE.test(path)) return await file(join(deps.fontDir, path.slice("/fonts/".length)), "font/ttf", "public, max-age=2592000, immutable");
       if (req.method === "GET" && path === "/api/strings") return json(Object.fromEntries(PAGE_STRINGS.map((k) => [k, S()[k]])));
       if (req.method === "POST" && path === "/api/session") {

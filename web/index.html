@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>daily-drip · wishlist</title>
 <meta name="referrer" content="no-referrer">
+<link rel="icon" type="image/png" href="/favicon.png">
 <style>
 @font-face { font-family: Bricolage; src: url("/fonts/BricolageGrotesque-ExtraBold.ttf") format("truetype"); font-weight: 800; font-display: swap; }
 @font-face { font-family: Geist; src: url("/fonts/Geist-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
@@ -21,17 +22,28 @@
   --r: 18px;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.4 Geist, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-body {
-  min-height: 100vh;
-  background-image:
-    radial-gradient(circle at 6% -4%, rgba(250, 179, 135, 0.22), transparent 34%),
-    radial-gradient(circle at 28% 0%, rgba(245, 194, 231, 0.14), transparent 30%),
-    radial-gradient(circle at 100% 100%, rgba(203, 166, 247, 0.10), transparent 40%);
-  background-attachment: fixed;
-}
+html, body { margin: 0; color: var(--ink); font: 15px/1.4 Geist, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+html { background: var(--ground); }
+body { min-height: 100vh; background: transparent; }
+
+/* The moving background: the logo's four drops (blue, teal, pink, orange) as soft lights drifting
+   behind the glass. Transforms only, so it stays on the GPU; still for reduced motion. */
+.bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; background: var(--ground); }
+.bg i { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; will-change: transform; }
+.bg .d1 { left: -22vmax; top: -30vmax; background: radial-gradient(closest-side, rgba(122, 167, 216, 0.30), transparent); animation: drift1 26s ease-in-out infinite alternate; }
+.bg .d2 { right: -26vmax; top: -10vmax; background: radial-gradient(closest-side, rgba(31, 158, 154, 0.26), transparent); animation: drift2 31s ease-in-out infinite alternate; }
+.bg .d3 { left: 10vmax; bottom: -38vmax; background: radial-gradient(closest-side, rgba(224, 96, 154, 0.24), transparent); animation: drift3 23s ease-in-out infinite alternate; }
+.bg .d4 { right: -18vmax; bottom: -34vmax; background: radial-gradient(closest-side, rgba(234, 138, 84, 0.26), transparent); animation: drift4 28s ease-in-out infinite alternate; }
+@keyframes drift1 { to { transform: translate(34vw, 26vh) scale(1.15); } }
+@keyframes drift2 { to { transform: translate(-38vw, 34vh) scale(0.9); } }
+@keyframes drift3 { to { transform: translate(30vw, -40vh) scale(1.2); } }
+@keyframes drift4 { to { transform: translate(-42vw, -30vh) scale(0.95); } }
+@media (prefers-reduced-motion: reduce) { .bg i { animation: none; } }
+
+.logo { width: 52px; height: 52px; border-radius: 50%; flex: none; align-self: center; border: 1px solid var(--edge); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); }
 .wrap { max-width: 1180px; margin: 0 auto; padding: 22px 22px 60px; }
-header { display: flex; align-items: baseline; gap: 14px; margin-bottom: 14px; }
+header { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+header .brand { display: flex; align-items: center; gap: 14px; }
 h1 { font: 800 34px/1 Bricolage, Geist, sans-serif; letter-spacing: -0.8px; margin: 0; }
 .count { font: 600 14px GeistMono, monospace; color: var(--muted); padding: 3px 10px; border: 1px solid var(--edge); border-radius: 999px; }
 .count.full { color: var(--red); border-color: rgba(243, 139, 168, 0.4); }
@@ -90,6 +102,7 @@ h1 { font: 800 34px/1 Bricolage, Geist, sans-serif; letter-spacing: -0.8px; marg
 </style>
 </head>
 <body>
+<div class="bg" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="d4"></i></div>
 <div id="app" class="center">…</div>
 <div id="toast" class="toast"></div>
 <script type="module" src="/app.js"></script>
