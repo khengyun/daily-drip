@@ -16,6 +16,9 @@ const ICON = {
   search: () => svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
   close: (cls = "i s") => svg('<path d="M18 6 6 18M6 6l12 12"/>', cls),
   plus: () => svg('<path d="M12 5v14M5 12h14"/>', "i plus"),
+  play: () => svg('<polygon points="6 3 20 12 6 21 6 3"/>', "i"),
+  sound: () => svg('<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.4 18.4a9 9 0 0 0 0-12.8"/>', "i s"),
+  mute: () => svg('<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="m22 9-6 6M16 9l6 6"/>', "i s"),
   eye: () => svg('<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>', "i s"),
 };
 
@@ -596,21 +599,49 @@ async function openStage(name, fromImg) {
   api(`/api/skin?name=${encodeURIComponent(s.n)}`).then(({ body }) => {
     if (!el.isConnected) return;
     const reel = $(".reel", el);
-    const play = (url) => {
+    // On a phone nothing heavy loads until asked: the preview shows its real download size first.
+    const phone = matchMedia("(max-width: 700px), (pointer: coarse)").matches;
+    let optedIn = !phone, muted = true;
+    const mb = (bytes) => (bytes ? fill(T.stageSize, { mb: Math.max(1, Math.round(bytes / 1e6)) }) : "");
+    const play = (url, bytes) => {
       reel.classList.toggle("none", !url);
-      reel.innerHTML = url ? `<video src="${esc(url)}" autoplay muted loop playsinline preload="auto"></video>` : `<div class="reel-note overline">${esc(T.stageNoVideo)}</div>`;
+      if (!url) return void (reel.innerHTML = `<div class="reel-note overline">${esc(T.stageNoVideo)}</div>`);
+      if (!optedIn) {
+        reel.innerHTML = `<button class="play" data-url="${esc(url)}">${ICON.play()}<span>${esc(T.stagePlay)}</span>${bytes ? `<span class="size">${esc(mb(bytes))}</span>` : ""}</button>`;
+        return;
+      }
+      reel.innerHTML = `<video src="${esc(url)}" autoplay ${muted ? "muted" : ""} loop playsinline preload="auto"></video>
+        <button class="snd" aria-pressed="${!muted}">${muted ? ICON.mute() : ICON.sound()}${roll(muted ? T.stageMute : T.stageSound)}</button>`;
+      const v = $("video", reel);
+      v.play?.().catch(() => { v.muted = true; muted = true; void v.play().catch(() => {}); });
     };
-    play(body.video);
+    reel.addEventListener("click", (e) => {
+      const tap = e.target.closest(".play");
+      if (tap) {
+        optedIn = true;
+        muted = false; // a tap is a gesture: start with sound
+        return play(tap.dataset.url, null);
+      }
+      const snd = e.target.closest(".snd");
+      if (snd) {
+        muted = !muted;
+        const v = $("video", reel);
+        if (v) v.muted = muted;
+        snd.setAttribute("aria-pressed", String(!muted));
+        snd.innerHTML = `${muted ? ICON.mute() : ICON.sound()}${roll(muted ? T.stageMute : T.stageSound)}`;
+      }
+    });
+    play(body.video, body.bytes);
     const lv = body.levels.filter((l) => l.level > 1 || l.video);
     if (lv.length > 1) {
       const box = $(".levels", el);
       box.hidden = false;
-      box.innerHTML = `<div class="overline">${esc(T.stageLevels)}</div><div class="seg lv">${body.levels.map((l) => `<button data-video="${esc(l.video ?? body.video ?? "")}" aria-checked="false"><b>${l.level}</b>${roll(l.item ?? T.stageBase)}</button>`).join("")}</div>`;
+      box.innerHTML = `<div class="overline">${esc(T.stageLevels)}</div><div class="seg lv">${body.levels.map((l) => `<button data-video="${esc(l.video ?? body.video ?? "")}" data-bytes="${l.video ? (l.bytes ?? "") : (body.bytes ?? "")}" aria-checked="false"><b>${l.level}</b>${roll(l.item ?? T.stageBase)}</button>`).join("")}</div>`;
       box.addEventListener("click", (e) => {
         const b = e.target.closest("[data-video]");
         if (!b) return;
         for (const x of box.querySelectorAll("button")) x.setAttribute("aria-checked", String(x === b));
-        play(b.dataset.video || null);
+        play(b.dataset.video || null, Number(b.dataset.bytes) || null);
       });
     }
     const shops = body.inShops ?? [];
@@ -625,6 +656,7 @@ async function openStage(name, fromImg) {
   let start = null, hist = [], downAt = null, downOn = null;
   el.addEventListener("pointerdown", (e) => {
     if (e.target.closest("button, video, .levels")) return;
+    if ($(".stage-in", el).scrollTop > 0) return;
     anim?.stop();
     downAt = { x: e.clientX, y: e.clientY };
     downOn = e.target;
@@ -663,11 +695,20 @@ async function openStage(name, fromImg) {
 
   const onKey = (e) => e.key === "Escape" && close(0);
   addEventListener("keydown", onKey);
+  history.pushState({ stage: true }, "");
+  const onPop = () => close(0, true);
+  addEventListener("popstate", onPop);
   $(".x", el).addEventListener("click", () => close(0));
   $(".scrim", el).addEventListener("click", () => close(0));
 
-  function close(vy) {
+  let closed = false;
+  function close(vy, fromBack = false) {
+    if (closed) return;
+    closed = true;
     removeEventListener("keydown", onKey);
+    removeEventListener("popstate", onPop);
+    if (!fromBack && history.state?.stage) history.back();
+    for (const v of el.querySelectorAll("video")) v.pause();
     if (stage === api_) stage = null;
     document.documentElement.classList.remove("staged");
     void light(null);

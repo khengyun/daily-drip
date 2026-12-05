@@ -323,7 +323,7 @@ button:hover > .roll::after, button:hover .roll::after { transform: translateY(0
 html.staged { overflow: hidden; }
 .stage { position: fixed; inset: 0; z-index: var(--z-flight); touch-action: none; }
 /* The room dims and goes soft behind the stage; the art's light comes through it. */
-.stage .scrim { position: absolute; inset: 0; background: color-mix(in oklab, var(--ground-deep) 97%, transparent); opacity: 0; }
+.stage .scrim { position: absolute; inset: 0; background: var(--ground-deep); opacity: 0; }
 .stage .scrim::after { content: ""; position: absolute; inset: 0; opacity: calc(var(--lit) * .55); background:
   radial-gradient(50vmax 40vmax at 28% 45%, color-mix(in oklab, var(--l1) 70%, transparent), transparent 70%),
   radial-gradient(40vmax 36vmax at 80% 20%, color-mix(in oklab, var(--l2) 55%, transparent), transparent 70%),
@@ -357,14 +357,30 @@ html.staged { overflow: hidden; }
 .reel video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .reel-note { padding: 18px; text-align: center; }
 .reel.none { aspect-ratio: auto; min-height: 120px; background: none; box-shadow: none; }
+.reel { position: relative; }
+/* Tap to play (phones): the real download size up front. */
+.play { display: inline-flex; align-items: center; gap: 12px; height: 56px; padding: 0 22px; border: 0; border-radius: var(--r); background: var(--ground); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: 600 14px/1 Geist, sans-serif; cursor: pointer; }
+.play .size { font: 600 11px/1 "Geist Mono", monospace; letter-spacing: .08em; color: var(--ink-muted); padding-left: 12px; box-shadow: inset 1px 0 0 var(--line); }
+.play:active { transform: scale(.972); }
+.snd { position: absolute; right: 12px; bottom: 12px; display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 0; border-radius: var(--r); background: #11111bcc; color: var(--ink); font: 600 11px/1 "Geist Mono", monospace; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; }
+.snd[aria-pressed="true"] { color: var(--halo-1); }
 .levels { display: flex; flex-direction: column; gap: 10px; }
 .seg.lv { flex-wrap: wrap; }
 .seg.lv button { display: inline-flex; align-items: center; gap: 8px; }
 .seg.lv b { font: 800 14px/1 "Bricolage Grotesque", sans-serif; }
 .stage .x { position: absolute; top: clamp(14px, 2vw, 32px); right: clamp(14px, 2vw, 32px); display: grid; place-items: center; width: 48px; height: 48px; border: 0; border-radius: var(--r); background: var(--ground); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); cursor: pointer; }
 .stage .x:hover { background: var(--surface); }
-@media (max-width: 900px) {
-  .stage-in { grid-template-columns: 1fr; align-content: start; overflow: auto; padding-top: 72px; }
+@media (max-width: 900px), (pointer: coarse) {
+  /* A phone sheet: it scrolls; the heart sits at the bottom, under the thumb. */
+  .stage { touch-action: pan-y; }
+  /* One scrolling column: picture, name, who has it, the preview, levels; the heart pinned at the bottom. */
+  .stage-in { display: flex; flex-direction: column; align-items: stretch; overflow: auto; overscroll-behavior: contain; padding: 72px 16px 0; gap: 16px; pointer-events: auto; }
+  .info { display: contents; }
+  .info > .hero { order: 0; } .info > .meta { order: 1; } .info > .title { order: 2; } .info > .who-has { order: 3; }
+  .stage-in > .reel { order: 4; flex: none; }
+  .info > .levels { order: 5; }
+  .acts { order: 9; position: sticky; bottom: 0; z-index: 2; margin: auto -16px 0; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--ground-deep) 30%); }
+  .want { flex: 1; justify-content: center; }
   .title { font-size: clamp(36px, 9vw, 56px); }
 }
 @media (prefers-reduced-motion: reduce) { html { transition: none; } }

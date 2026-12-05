@@ -44,6 +44,7 @@ export interface WebDeps {
   webDir: string;
   fontDir: string;
   now?: () => number;
+  fetch?: typeof fetch;
 }
 
 /** A store skin as the page gets it: short keys, about 1,400 of them. */
@@ -72,6 +73,7 @@ const PAGE_STRINGS = [
   "actTitle", "actSearch", "actNoMatch", "actWatch", "actWatchCount", "actFull", "actLoading", "actOutside", "actExpired",
   "actFailed", "actResults", "actMoreResults", "actToday", "actNoToday", "actReset", "actSuggest", "actRarest", "actRemove", "wishInShop", "actAdded",
   "actRemoved", "actNotLinked", "actRecapsOff",
+  "stagePlay", "stageSize", "stageSound", "stageMute",
   "stageAdd", "stageOn", "stageInShops", "stageYou", "stageOwned", "stageLevels", "stageLevel", "stageBase", "stageNoVideo", "stageClose",
   "navWishlist", "navCollection", "navShops", "navStats", "navSettings", "colTitle", "colOwned", "colNone", "colOwnedMark", "shopsTitle", "shopsNone", "shopsYou", "nightTitle", "nightLeft", "statsTitle", "statsNone", "statsEveryone", "statsMatches", "statsWin", "statsAcs", "statsKd", "statsHs", "statsAcsChart", "statsAgents", "statsMaps", "setTitle", "setRecaps", "setRecapsHint", "setOn", "setOff", "setTrigger", "setPresence", "setPoll", "setLeave", "setNotOnRoster", "setJoin", "setDead", "setLinked",
 ] as const satisfies readonly (keyof Strings)[];
@@ -148,6 +150,21 @@ export function createWeb(deps: WebDeps): Web {
   /** Link nonces already traded for a session, until they expire anyway. */
   const used = new Map<string, number>();
   let skinsCache: { catalog: Catalog | null; body: string } | null = null;
+  const fetchFn = deps.fetch ?? fetch;
+  /** A video's download size from Riot's CDN headers, asked once per URL. */
+  const sizes = new Map<string, Promise<number | null>>();
+  const videoBytes = (url: string | null): Promise<number | null> => {
+    if (!url) return Promise.resolve(null);
+    let found = sizes.get(url);
+    if (!found) {
+      found = fetchFn(url, { method: "HEAD", signal: AbortSignal.timeout(5000) })
+        .then((r) => (r.ok ? Number(r.headers.get("content-length")) || null : null))
+        .catch(() => null);
+      if (sizes.size > 2000) sizes.clear();
+      sizes.set(url, found);
+    }
+    return found;
+  };
 
   function userOf(req: Request): string | null {
     const token = /^Bearer (\S{60,120})$/.exec(req.headers.get("authorization") ?? "")?.[1];
@@ -212,7 +229,8 @@ export function createWeb(deps: WebDeps): Web {
           if (!detail) return json({ error: "unknown skin" }, 404);
           // Who has it in today's shop, by first name only.
           const today = deps.shops().filter((s) => s.snapshot.offers.some((o) => o.name.toLowerCase() === detail.name.toLowerCase()));
-          return json({ ...detail, inShops: today.map((s) => (s.userId === userId ? null : (s.name?.split("#")[0] ?? "?"))) });
+          const levels = await Promise.all(detail.levels.map(async (l) => ({ ...l, bytes: await videoBytes(l.video) })));
+          return json({ ...detail, levels, bytes: await videoBytes(detail.video), inShops: today.map((s) => (s.userId === userId ? null : (s.name?.split("#")[0] ?? "?"))) });
         }
         const shop = deps.shopFor(userId);
         if (!shop) return json({ error: "not linked", message: S().actNotLinked }, 403);
