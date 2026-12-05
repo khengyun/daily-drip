@@ -12,7 +12,13 @@ const catalog = {
 function setup(now = 1_800_000_000_000) {
   let wishlist: string[] = [];
   const shop = { currentSnapshot: () => null, runShop: async () => { throw new Error("no"); }, getWishlist: () => wishlist, setWishlist: async (e: string[]) => void (wishlist = e) };
-  const web = createWeb({ baseUrl: "https://drip.example.com", key: KEY, catalog: () => catalog, shopFor: (id) => (id === USER ? shop : null), todayFor: () => ["Prime Classic"], webDir: "web", fontDir: "fonts", now: () => now });
+  const snap = { fetchedAt: "", expiresAt: "2030-01-01T00:00:00.000Z", hash: "", offers: [{ levelUuid: "c", name: "Prime Classic", iconUrl: null, vp: 875, tier: null }], owned: ["Reaver Knife"] };
+  const web = createWeb({
+    baseUrl: "https://drip.example.com", key: KEY, catalog: () => catalog, shopFor: (id) => (id === USER ? shop : null), snapshotOf: () => snap, webDir: "web", fontDir: "fonts", now: () => now,
+    shops: () => [{ userId: USER, name: "tester#0001", snapshot: snap }],
+    matches: async () => [],
+    settings: { get: () => ({ recap: null, recapsOn: true, dead: false }), act: async () => "ok" },
+  });
   const call = (path: string, init: RequestInit = {}) => web.handle(new Request(`https://drip.example.com${path}`, init));
   return { web, call, wishlist: () => wishlist };
 }
@@ -37,7 +43,9 @@ test("a link is traded once for a session; the session works the API; the link a
   expect((await x.call("/api/session", { method: "POST", body: JSON.stringify({ link }) })).status).toBe(401);
   const auth = { authorization: `Bearer ${session}` };
   const add = await x.call("/api/wishlist", { method: "POST", headers: auth, body: JSON.stringify({ add: "Reaver Vandal" }) });
-  expect(((await add.json()) as { entries: string[]; today: string[] })).toMatchObject({ entries: ["Reaver Vandal"], today: ["Prime Classic"] });
+  expect(((await add.json()) as { entries: string[]; today: string[] })).toMatchObject({ entries: ["Reaver Vandal"], today: ["Prime Classic"], offers: [{ name: "Prime Classic", vp: 875 }], owned: ["Reaver Knife"] });
+  expect(await (await x.call("/api/shops", { headers: auth })).json()).toEqual([{ name: "tester", self: true, expiresAt: "2030-01-01T00:00:00.000Z", offers: [{ name: "Prime Classic", vp: 875 }] }]);
+  expect((await x.call("/api/settings", { method: "POST", headers: auth, body: JSON.stringify({ action: "rm -rf" }) })).status).toBe(400);
   expect(x.wishlist()).toEqual(["Reaver Vandal"]);
   const skins = (await (await x.call("/api/skins", { headers: auth })).json()) as { n: string; l: string; r: string }[];
   expect(skins.map((s) => `${s.n}|${s.l}|${s.r}`)).toEqual(["Prime Classic|Prime|Premium", "Reaver Vandal|Reaver|Premium"]);

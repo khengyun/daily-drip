@@ -12,6 +12,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Catalog } from "./catalog.ts";
 import type { UserShop } from "./commands.ts";
+import type { MatchRow } from "./matchLog.ts";
+import type { ShopSnapshot } from "./shop.ts";
 import { log } from "./log.ts";
 import { S, type Strings } from "./strings.ts";
 import { addEntry, MAX_ENTRIES, removeEntry } from "./wishlist.ts";
@@ -27,8 +29,17 @@ export interface WebDeps {
   catalog: () => Catalog | null;
   /** The user's shop and wishlist; null if they haven't linked. */
   shopFor: (userId: string) => UserShop | null;
-  /** Today's offer names for this shop, if fetched since the last reset. */
-  todayFor: (shop: UserShop) => string[];
+  /** This shop's snapshot if fetched since the last reset (offers, night market, owned skins). */
+  snapshotOf: (shop: UserShop) => ShopSnapshot | null;
+  /** Every linked person's live shop, for the shops page (only shown to signed-in members). */
+  shops: () => { userId: string; name: string | null; snapshot: ShopSnapshot }[];
+  /** The match log, for the stats page. */
+  matches: () => Promise<MatchRow[]>;
+  /** Recap settings: this person's state, and the panel's actions by name. */
+  settings: {
+    get: (userId: string) => { recap: { enabled: boolean; trigger: string; tier: string } | null; recapsOn: boolean; dead: boolean };
+    act: (userId: string, action: "on" | "off" | "presence" | "poll" | "leave") => Promise<string>;
+  };
   /** Folder with index.html and app.js. */
   webDir: string;
   fontDir: string;
@@ -56,8 +67,10 @@ const FONT_FILE = /^\/fonts\/(BricolageGrotesque-ExtraBold|Geist-Regular|Geist-M
 
 /** The page's words, from the strings table (so the lines file can translate them). */
 const PAGE_STRINGS = [
-  "actTitle", "actSearch", "actYours", "actEmpty", "actNoMatch", "actWatch", "actWatching", "actFull", "actLoading",
-  "actOutside", "actExpired", "actFailed", "actResults", "actMoreResults", "wishInShop", "actAdded", "actRemoved", "actNotLinked",
+  "actTitle", "actSearch", "actNoMatch", "actWatch", "actWatchCount", "actFull", "actLoading", "actOutside", "actExpired",
+  "actFailed", "actResults", "actMoreResults", "actToday", "actNoToday", "actReset", "actSuggest", "actRarest", "actRemove", "wishInShop", "actAdded",
+  "actRemoved", "actNotLinked", "actRecapsOff",
+  "navWishlist", "navCollection", "navShops", "navStats", "navSettings", "colTitle", "colOwned", "colNone", "colOwnedMark", "shopsTitle", "shopsNone", "shopsYou", "nightTitle", "nightLeft", "statsTitle", "statsNone", "statsEveryone", "statsMatches", "statsWin", "statsAcs", "statsKd", "statsHs", "statsAcsChart", "statsAgents", "statsMaps", "setTitle", "setRecaps", "setRecapsHint", "setOn", "setOff", "setTrigger", "setPresence", "setPoll", "setLeave", "setNotOnRoster", "setJoin", "setDead", "setLinked",
 ] as const satisfies readonly (keyof Strings)[];
 
 /** No scripts or connections but our own; pictures from valorant-api; never framed. */
@@ -123,7 +136,19 @@ export function createWeb(deps: WebDeps): Web {
     return token ? (readToken(deps.key, "s", token, now())?.userId ?? null) : null;
   }
 
-  const state = (shop: UserShop) => ({ entries: shop.getWishlist(), today: deps.todayFor(shop), max: MAX_ENTRIES });
+  const slim = (o: ShopSnapshot["offers"][number]) => ({ name: o.name, vp: o.vp });
+  const state = (shop: UserShop) => {
+    const snap = deps.snapshotOf(shop);
+    return {
+      entries: shop.getWishlist(),
+      today: (snap?.offers ?? []).map((o) => o.name),
+      offers: (snap?.offers ?? []).map(slim),
+      expiresAt: snap?.expiresAt ?? null,
+      night: snap?.night && Date.parse(snap.night.expiresAt) > now() ? { expiresAt: snap.night.expiresAt, offers: snap.night.offers.map((o) => ({ ...slim(o), discountedVp: o.discountedVp, percent: o.percent })) } : null,
+      owned: snap?.owned ?? null,
+      max: MAX_ENTRIES,
+    };
+  };
 
   async function file(path: string, type: string, cache: string): Promise<Response> {
     const body = await readFile(path).catch(() => null);
@@ -166,6 +191,18 @@ export function createWeb(deps: WebDeps): Web {
         const shop = deps.shopFor(userId);
         if (!shop) return json({ error: "not linked", message: S().actNotLinked }, 403);
         if (path === "/api/wishlist" && req.method === "GET") return json(state(shop));
+        if (path === "/api/shops" && req.method === "GET") {
+          return json(deps.shops().map((s) => ({ name: s.name?.split("#")[0] ?? null, self: s.userId === userId, expiresAt: s.snapshot.expiresAt, offers: s.snapshot.offers.map(slim) })));
+        }
+        if (path === "/api/stats" && req.method === "GET") return json(await deps.matches());
+        if (path === "/api/settings" && req.method === "GET") return json(deps.settings.get(userId));
+        if (path === "/api/settings" && req.method === "POST") {
+          const body = (await req.json().catch(() => null)) as { action?: unknown } | null;
+          const action = body?.action;
+          if (action !== "on" && action !== "off" && action !== "presence" && action !== "poll" && action !== "leave") return json({ error: "unknown action" }, 400);
+          const message = await deps.settings.act(userId, action);
+          return json({ ...deps.settings.get(userId), message });
+        }
         if (path === "/api/wishlist" && req.method === "POST") {
           const body = (await req.json().catch(() => null)) as { add?: unknown; remove?: unknown } | null;
           const add = typeof body?.add === "string" ? body.add : null;

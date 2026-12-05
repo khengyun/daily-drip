@@ -13,6 +13,7 @@ import { drain, inFlight } from "./inflight.ts";
 import { loadConfig } from "./config.ts";
 import { createHttp, serveHttp } from "./http.ts";
 import { createWeb, webKey } from "./web.ts";
+import { createMatchLog } from "./matchLog.ts";
 import { createLock } from "./lock.ts";
 import { Events } from "discord.js";
 import { addSecret, log } from "./log.ts";
@@ -23,7 +24,7 @@ import { checkDiscordSetup, createChannelPoster, type DiscordMessage, createPers
 import type { Notifier } from "./notify/notifier.ts";
 import { postShop } from "./post.ts";
 import { createCoach } from "./coach.ts";
-import { setStrings } from "./strings.ts";
+import { S, setStrings } from "./strings.ts";
 import { createGemini, DEFAULT_GEMINI_MODELS } from "./gemini.ts";
 import { loadArt, renderJudgementCard, renderRecapCard, renderVerdictCard, setLegendText, warmArt } from "./notify/recapCard.ts";
 import type { RecapInput } from "./notify/recapMessage.ts";
@@ -291,6 +292,9 @@ memberScheduler?.start();
 let recapActions: RecapActions | null = null;
 const recapScheduler = recapOn ? startRecaps() : null;
 
+// Every tracked player's matches, for the web page's stats (src/matchLog.ts).
+const matchLog = createMatchLog("data/matches.jsonl");
+
 // The wishlist web page: live search with pictures, behind a private link from ♥ Wishlist.
 const web =
   config.WEB_URL && config.TOKEN_KEY
@@ -299,7 +303,31 @@ const web =
         key: webKey(config.TOKEN_KEY),
         catalog: () => catalog,
         shopFor: (userId) => shopFor(userId, commandDeps),
-        todayFor: (shop) => (liveSnapshot(shop, commandDeps)?.offers ?? []).map((o) => o.name),
+        snapshotOf: (shop) => liveSnapshot(shop, commandDeps),
+        shops: () =>
+          [config.DISCORD_OWNER_ID, ...members(state.accounts).map((a) => a.discordUserId)].flatMap((userId) => {
+            const shop = shopFor(userId, commandDeps);
+            const snapshot = shop ? liveSnapshot(shop, commandDeps) : null;
+            return snapshot ? [{ userId, name: riotNameOf(userId), snapshot }] : [];
+          }),
+        matches: () => matchLog.rows(),
+        settings: {
+          get: (userId) => {
+            const entry = state.recap.roster[userId];
+            return {
+              recap: entry ? { enabled: entry.enabled, trigger: entry.trigger, tier: entry.tier } : null,
+              recapsOn: Boolean(recapOn && recapActions),
+              dead: Boolean(state.accounts[userId]?.member?.linkDeadNotified),
+            };
+          },
+          act: async (userId, action) => {
+            if (!recapActions) return S().actRecapsOff;
+            if (action === "on") return recapActions.on(userId);
+            if (action === "off") return recapActions.off(userId);
+            if (action === "leave") return recapActions.leave(userId);
+            return recapActions.trigger(userId, action);
+          },
+        },
         webDir: "web",
         fontDir: process.env.FONT_DIR ?? "fonts",
       })
@@ -408,7 +436,12 @@ function startRecaps() {
     edit: poster.edit,
     card,
     tips,
-    remember: (recap) => lookup.cache.set(recap),
+    remember: (recap) => {
+      lookup.cache.set(recap);
+      // The stats page's history: tracked players only, never the rest of the lobby.
+      const tracked = new Set(Object.values(state.recap.roster).map((e) => e.puuid));
+      void matchLog.add(recap, tracked, catalog?.names ?? null).catch((err: unknown) => log.warn("match log write failed", { error: err }));
+    },
     // After a match with two or more tracked teammates: MVP and bottom frag, as a reply to the recap.
     verdict:
       config.RECAP_VERDICT === "on"

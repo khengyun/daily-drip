@@ -16,7 +16,7 @@ import type { Http } from "./http.ts";
 import { type OfferLinks, offerLinks } from "./links.ts";
 import { log } from "./log.ts";
 import { type AuthDeps, authenticate, type Session, UnexpectedResponseError } from "./riot/auth.ts";
-import { BadClaimsError, fetchOfferPrices, fetchStorefront, type Storefront } from "./riot/store.ts";
+import { BadClaimsError, fetchOfferPrices, fetchOwnedSkins, fetchStorefront, type Storefront } from "./riot/store.ts";
 import { noAlerts } from "./state.ts";
 
 export interface ShopOffer {
@@ -35,6 +35,10 @@ export interface ShopSnapshot {
   expiresAt: string;
   offers: ShopOffer[];
   hash: string;
+  /** The Night Market while it runs; absent outside it and in snapshots saved before it was read. */
+  night?: { expiresAt: string; offers: (ShopOffer & { discountedVp: number | null; percent: number | null })[] } | null;
+  /** Owned skins by name, read on the same run (owned items); absent when that call failed. */
+  owned?: string[];
 }
 
 export interface ShopDeps extends AuthDeps {
@@ -70,8 +74,22 @@ export function buildSnapshot(
   catalog: Catalog | null,
   fallbackPrices: Record<string, number> | null,
   now = Date.now(),
+  ownedLevels: string[] | null = null,
 ): ShopSnapshot {
   const expiresAtMs = now + storefront.remainingSeconds * 1000;
+  const offer = (levelUuid: string, vp: number | null): ShopOffer => {
+    const skin = catalog?.skins[levelUuid];
+    const tier = skin?.tier ? (catalog?.tiers[skin.tier] ?? null) : null;
+    return { levelUuid, name: skin?.name ?? levelUuid, iconUrl: skin?.icon ?? null, vp, tier };
+  };
+  const night = storefront.night
+    ? {
+        expiresAt: new Date(now + storefront.night.remainingSeconds * 1000).toISOString(),
+        offers: storefront.night.offers.map((o) => ({ ...offer(o.levelUuid, o.vp), discountedVp: o.discountedVp, percent: o.percent })),
+      }
+    : null;
+  // Owned skin levels to skin names (an upgraded skin owns several levels of one skin).
+  const owned = ownedLevels ? [...new Set(ownedLevels.flatMap((id) => (catalog?.skins[id]?.name ? [catalog.skins[id].name] : [])))].sort() : undefined;
   const offers = storefront.offers.map((levelUuid): ShopOffer => {
     const skin = catalog?.skins[levelUuid];
     const tier = skin?.tier ? (catalog?.tiers[skin.tier] ?? null) : null;
@@ -89,6 +107,8 @@ export function buildSnapshot(
     expiresAt: new Date(expiresAtMs).toISOString(),
     offers,
     hash: snapshotHash(storefront.offers, expiresAtMs),
+    night,
+    ...(owned ? { owned } : {}),
   };
 }
 
@@ -241,7 +261,12 @@ export async function fetchSnapshot(source: ShopSource): Promise<ShopSnapshot> {
 
   const catalog = await refreshCatalog(http, gameVersion, cached, catalogFile);
   const fallbackPrices = await pricesIfMissing(http, storefront, catalog, session, gameVersion.riotClientVersion, catalogFile);
-  return buildSnapshot(storefront, catalog, fallbackPrices);
+  // Owned skins ride on the same session; a failure leaves them out, never the shop.
+  const owned = await fetchOwnedSkins(http, session, gameVersion.riotClientVersion).catch((err: unknown) => {
+    log.warn("owned skins failed; the shop goes on without them", { error: err });
+    return null;
+  });
+  return buildSnapshot(storefront, catalog, fallbackPrices, Date.now(), owned);
 }
 
 /** E7, only when E6 lacks a price; cached in the catalog for this game version. */

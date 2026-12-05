@@ -24,7 +24,18 @@ export interface Storefront {
   remainingSeconds: number;
   /** Offer ID -> VP, from SingleItemStoreOffers. */
   prices: Record<string, number>;
+  /** The Night Market while it runs (BonusStore), else null or absent. */
+  night?: NightMarket | null;
 }
+
+export interface NightMarket {
+  offers: { levelUuid: string; vp: number | null; discountedVp: number | null; percent: number | null }[];
+  remainingSeconds: number;
+}
+
+/** Owned-items item type for skins (skin levels), as in store offers' rewards (valapidocs "Owned Items"). */
+export const SKIN_ITEM_TYPE = "e7c63390-eda7-46e0-bb7a-a6abdacd2433";
+export const ownedUrl = (session: Session, itemType = SKIN_ITEM_TYPE) => `https://pd.${session.shard}.a.pvp.net/store/v1/entitlements/${session.puuid}/${itemType}`;
 
 export const storefrontUrl = (session: Session) => `https://pd.${session.shard}.a.pvp.net/store/v3/storefront/${session.puuid}`;
 export const offersUrl = (session: Session) => `https://pd.${session.shard}.a.pvp.net/store/v1/offers/`;
@@ -68,7 +79,39 @@ export function parseStorefront(status: number, body: Record<string, unknown> | 
     const vp = offer?.Cost?.[VP];
     if (typeof offer?.OfferID === "string" && typeof vp === "number") prices[offer.OfferID] = vp;
   }
-  return { offers: offers as string[], remainingSeconds, prices };
+  return { offers: offers as string[], remainingSeconds, prices, night: parseNight(body.BonusStore) };
+}
+
+/** BonusStore: each offer's skin level, full and discounted VP, and the percent off. Null when absent. */
+export function parseNight(raw: unknown): NightMarket | null {
+  const store = raw as { BonusStoreOffers?: unknown; BonusStoreRemainingDurationInSeconds?: unknown } | null | undefined;
+  if (!store || !Array.isArray(store.BonusStoreOffers) || typeof store.BonusStoreRemainingDurationInSeconds !== "number") return null;
+  const offers: NightMarket["offers"] = [];
+  for (const o of store.BonusStoreOffers as Array<Record<string, unknown>>) {
+    const offer = o?.Offer as { OfferID?: unknown; Cost?: Record<string, unknown>; Rewards?: Array<{ ItemID?: unknown }> } | undefined;
+    const levelUuid = typeof offer?.Rewards?.[0]?.ItemID === "string" ? (offer.Rewards[0].ItemID as string) : typeof offer?.OfferID === "string" ? offer.OfferID : null;
+    if (!levelUuid) continue;
+    const vp = offer?.Cost?.[VP];
+    const discounted = (o.DiscountCosts as Record<string, unknown> | undefined)?.[VP];
+    offers.push({ levelUuid, vp: typeof vp === "number" ? vp : null, discountedVp: typeof discounted === "number" ? discounted : null, percent: typeof o.DiscountPercent === "number" ? o.DiscountPercent : null });
+  }
+  return offers.length ? { offers, remainingSeconds: store.BonusStoreRemainingDurationInSeconds } : null;
+}
+
+/** Owned skin levels (owned-items, same headers as the storefront). */
+export async function fetchOwnedSkins(http: Http, session: Session, clientVersion: string): Promise<string[]> {
+  const res = await http.request(ownedUrl(session), { headers: gameHeaders(session, clientVersion) });
+  if (res.status === 429) throw new RateLimitedError("owned items", parseRetryAfter(res.headers.get("retry-after")));
+  const body = await readJsonObject(res);
+  if (res.status !== 200 || !body) throw new UnexpectedResponseError(`owned items returned ${res.status}`);
+  return parseOwned(body);
+}
+
+/** The ItemIDs of an owned-items answer, whichever of its two documented shapes it has. */
+export function parseOwned(body: Record<string, unknown>): string[] {
+  const flat = Array.isArray(body.Entitlements) ? (body.Entitlements as Array<{ ItemID?: unknown }>) : [];
+  const byType = Array.isArray(body.EntitlementsByTypes) ? (body.EntitlementsByTypes as Array<{ Entitlements?: Array<{ ItemID?: unknown }> }>).flatMap((t) => t.Entitlements ?? []) : [];
+  return [...new Set([...flat, ...byType].flatMap((e) => (typeof e?.ItemID === "string" ? [e.ItemID.toLowerCase()] : [])))];
 }
 
 /** E7: every offer's price. Only needed if E6 stops carrying prices. */
