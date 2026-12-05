@@ -85,7 +85,7 @@ function setup(roster: Roster = {}) {
     runShop: ownerShop.runShop,
     getWishlist: ownerShop.getWishlist,
     setWishlist: ownerShop.setWishlist,
-    storeSkins: () => [{ name: "Reaver Vandal", weapon: "Vandal" }],
+    storeSkins: () => [{ name: "Reaver Vandal", weapon: "Vandal" }, { name: "Reaver Knife", weapon: "Melee" }, { name: "Prime Vandal", weapon: "Vandal" }],
     members: { shopFor: (id) => (id === FRIEND ? friendShop : null), startLink: () => ({ ok: true, value: { url: "https://x" } }), finishLink: async () => ({ ok: true, value: { riotName: null } }), unlink: async () => ({ ok: true, value: undefined }) },
   };
   const calls: string[] = [];
@@ -191,4 +191,24 @@ test("📖 Legend answers with the legend card, only for the person who asked", 
   expect(events[0]?.kind).toBe("defer");
   expect(events[0]?.options.flags).toBeTruthy();
   expect(events[1]?.options.files?.[0]?.name).toBe("legend.png");
+}, 60_000);
+
+test("the add form: several matches offer a pick (one skin, or all of them); one match adds that skin; the pick adds what was chosen", async () => {
+  const x = setup();
+  const several = fake("modal", FRIEND, PANEL_IDS.wlModal, { fields: { getTextInputValue: () => "reaver" } });
+  await x.panel.onInteraction(several.i);
+  expect(x.friendShop.wishlist).toEqual([]);
+  expect(several.events[1]?.options.content).toContain('**2** skins match "reaver"');
+  const options = JSON.stringify(several.events[1]?.options.components);
+  for (const want of ['"value":"all:reaver"', '"value":"Reaver Knife"', '"value":"Reaver Vandal"']) expect(options).toContain(want);
+
+  const pickOne = fake("string", FRIEND, PANEL_IDS.wlPick, { values: ["Reaver Knife"] });
+  await x.panel.onInteraction(pickOne.i);
+  const pickAll = fake("string", FRIEND, PANEL_IDS.wlPick, { values: ["all:reaver"] });
+  await x.panel.onInteraction(pickAll.i);
+  expect(x.friendShop.wishlist).toEqual(["Reaver Knife", "reaver"]);
+
+  const one = fake("modal", FRIEND, PANEL_IDS.wlModal, { fields: { getTextInputValue: () => "prime van" } });
+  await x.panel.onInteraction(one.i);
+  expect(x.friendShop.wishlist).toEqual(["Reaver Knife", "reaver", "Prime Vandal"]);
 }, 60_000);

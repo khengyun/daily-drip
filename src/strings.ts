@@ -90,7 +90,7 @@ export const DEFAULT_STRINGS = {
   riotIdHint: "Name#TAG, as in the game",
   wishlistTitle: "Add to your wishlist",
   wishSkinLabel: "Skin, or part of a name",
-  wishSkinHint: "A full name for one skin; part of one (Reaver) for every skin with it",
+  wishSkinHint: "Type a skin's name, or part of one: if several skins match, you'll pick",
   cleared: "Cleared {n} {entries}.",
   entryOne: "entry",
   entryMany: "entries",
@@ -190,6 +190,11 @@ export const DEFAULT_STRINGS = {
   wishInShop: "In today's shop",
   wishMore: "+{n} more",
   wishUnmatched: "No store skin has these names yet",
+
+  wishPlaceholder: "e.g. Reaver, or Prime Vandal",
+  wishPickMenu: "Pick the skin…",
+  wishPickAll: "Every skin with \"{text}\" ({n})",
+  wishPickPrompt: "**{n}** skins match \"{text}\": pick one below, or all of them.",
 
   // ---------- How it works ----------
   helpPanelName: "`/drip` · your panel",

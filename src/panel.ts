@@ -70,6 +70,7 @@ const ID = {
   wlAdd: "drip:wl:add",
   wlClear: "drip:wl:clear",
   wlModal: "drip:wl:modal",
+  wlPick: "drip:wl:pick",
   pvModal: "drip:pv:modal",
   followModal: "drip:follow:modal",
 } as const;
@@ -186,8 +187,30 @@ export function panelMessage(v: PanelView): { content: string; embeds: APIEmbed[
 }
 
 /** Your wishlist: the list, a menu to remove entries, and buttons to add one or clear it. */
-export function wishlistView(entries: string[], offers: Parameters<typeof listText>[1], notice?: string): { content: string; components: Row[]; flags: number; allowedMentions: { parse: [] } } {
+/** A typed name that matched several skins: pick one of them, or all of them (the typed text). */
+export interface WishPick {
+  text: string;
+  skins: string[];
+}
+
+/** Value prefix of the "every skin with this in its name" choice. */
+const PICK_ALL = "all:";
+
+export function wishlistView(entries: string[], offers: Parameters<typeof listText>[1], notice?: string, pick?: WishPick): { content: string; components: Row[]; flags: number; allowedMentions: { parse: [] } } {
   const rows: Row[] = [];
+  if (pick) {
+    rows.push(
+      row(
+        new StringSelectMenuBuilder()
+          .setCustomId(ID.wlPick)
+          .setPlaceholder(S().wishPickMenu)
+          .addOptions(
+            { label: fill(S().wishPickAll, { text: pick.text, n: pick.skins.length }).slice(0, 100), value: `${PICK_ALL}${pick.text}`.slice(0, 100) },
+            ...pick.skins.slice(0, 24).map((name) => ({ label: name.slice(0, 100), value: name.slice(0, 100) })),
+          ),
+      ),
+    );
+  }
   if (entries.length) {
     rows.push(
       row(
@@ -342,7 +365,7 @@ export function createPanel(deps: PanelDeps) {
         case ID.wlAdd:
           await i.showModal(
             textModal(ID.wlModal, S().wishlistTitle, [
-              { id: "skin", label: S().wishSkinLabel, description: S().wishSkinHint, placeholder: "Reaver Vandal", required: true, max: 60 },
+              { id: "skin", label: S().wishSkinLabel, description: S().wishSkinHint, placeholder: S().wishPlaceholder, required: true, max: 60 },
             ]),
           );
           return;
@@ -415,6 +438,18 @@ export function createPanel(deps: PanelDeps) {
         await i.editReply(await withWishlistCard(i.user.id, v));
         return;
       }
+      // A pick after the add form matched several skins: one of them, or all of them (the typed text).
+      if (i.customId === ID.wlPick) {
+        const shop = shopFor(i.user.id, deps.commands);
+        if (!shop) return void (await i.reply({ content: refusal(deps.commands), flags: MessageFlags.Ephemeral }));
+        const value = i.values[0] ?? "";
+        const change = addEntry(shop.getWishlist(), value.startsWith(PICK_ALL) ? value.slice(PICK_ALL.length) : value);
+        if (change.ok) await shop.setWishlist(change.entries);
+        await i.deferUpdate();
+        const notice = change.ok ? fill(S().addedEntry, { entry: change.entry, extra: "" }) : change.reason;
+        await i.editReply(await withWishlistCard(i.user.id, wishlistView(shop.getWishlist(), liveSnapshot(shop, deps.commands)?.offers ?? [], notice)));
+        return;
+      }
       // The menus under a shop post.
       if (i.customId === SHOP_PREVIEW_MENU) {
         await previewSkin(i, deps.commands, i.values[0] ?? "", null);
@@ -450,11 +485,23 @@ export function createPanel(deps: PanelDeps) {
     if (i.customId === ID.wlModal) {
       const shop = shopFor(i.user.id, deps.commands);
       if (!shop) return void (await i.reply({ content: refusal(deps.commands), flags: MessageFlags.Ephemeral }));
-      const { entry, matches } = wishlistEntry(i.fields.getTextInputValue("skin"), deps.commands.storeSkins());
-      const change = addEntry(shop.getWishlist(), entry);
-      if (change.ok) await shop.setWishlist(change.entries);
-      const notice = change.ok ? fill(S().addedEntry, { entry: change.entry, extra: matches > 1 ? fill(S().matchesSkins, { n: matches }) : matches === 0 ? S().noSkinYet : "" }) : change.reason;
-      const v = wishlistView(shop.getWishlist(), liveSnapshot(shop, deps.commands)?.offers ?? [], notice);
+      const typed = i.fields.getTextInputValue("skin").trim();
+      const offers = liveSnapshot(shop, deps.commands)?.offers ?? [];
+      const skins = deps.commands.storeSkins();
+      const { entry, matches } = wishlistEntry(typed, skins);
+      let v: ReturnType<typeof wishlistView>;
+      if (matches > 1) {
+        // Several skins match what was typed: let them pick one, or all of them, instead of guessing.
+        const names = skins.filter((s) => s.name.toLowerCase().includes(typed.toLowerCase())).map((s) => s.name).sort((a, b) => a.localeCompare(b));
+        v = wishlistView(shop.getWishlist(), offers, fill(S().wishPickPrompt, { n: names.length, text: typed }), { text: typed, skins: names });
+      } else {
+        // One skin (its catalog name, even from a part), or none yet: add it.
+        const exact = matches === 1 ? (skins.find((s) => s.name.toLowerCase().includes(typed.toLowerCase()))?.name ?? entry) : entry;
+        const change = addEntry(shop.getWishlist(), exact);
+        if (change.ok) await shop.setWishlist(change.entries);
+        const notice = change.ok ? fill(S().addedEntry, { entry: change.entry, extra: matches === 0 ? S().noSkinYet : "" }) : change.reason;
+        v = wishlistView(shop.getWishlist(), offers, notice);
+      }
       if (i.isFromMessage()) await i.deferUpdate();
       else await i.deferReply({ flags: MessageFlags.Ephemeral });
       await i.editReply(await withWishlistCard(i.user.id, v));
