@@ -7,7 +7,7 @@
 // so it stays out of server and proxy logs; the page trades it for a 14-day session token kept in the
 // browser. Every API call carries that token; the server checks the signature and the expiry.
 
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Catalog } from "./catalog.ts";
@@ -133,8 +133,17 @@ export function createWeb(deps: WebDeps): Web {
   async function handle(req: Request): Promise<Response> {
     const path = new URL(req.url).pathname;
     try {
-      if (req.method === "GET" && (path === "/" || path === "/index.html")) return await file(join(deps.webDir, "index.html"), "text/html; charset=utf-8", "no-cache");
-      if (req.method === "GET" && path === "/app.js") return await file(join(deps.webDir, "app.js"), "text/javascript; charset=utf-8", "no-cache");
+      if (req.method === "GET" && (path === "/" || path === "/index.html")) {
+        // The script's address carries a fingerprint of its contents: proxies (Cloudflare gives .js
+        // files a 4-hour browser cache, whatever we send) can then never pair a new page with an old script.
+        const [html, js] = await Promise.all([readFile(join(deps.webDir, "index.html"), "utf8"), readFile(join(deps.webDir, "app.js"))]);
+        const v = createHash("sha256").update(js).digest("hex").slice(0, 12);
+        return new Response(html.replace('src="/app.js"', `src="/app.js?v=${v}"`), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", ...SECURITY_HEADERS } });
+      }
+      if (req.method === "GET" && path === "/app.js") {
+        const versioned = new URL(req.url).searchParams.has("v");
+        return await file(join(deps.webDir, "app.js"), "text/javascript; charset=utf-8", versioned ? "public, max-age=31536000, immutable" : "no-cache");
+      }
       if (req.method === "GET" && (path === "/logo.png" || path === "/favicon.png")) return await file(join(deps.webDir, path.slice(1)), "image/png", "public, max-age=86400");
       if (req.method === "GET" && FONT_FILE.test(path)) return await file(join(deps.fontDir, path.slice("/fonts/".length)), "font/ttf", "public, max-age=2592000, immutable");
       if (req.method === "GET" && path === "/api/strings") return json(Object.fromEntries(PAGE_STRINGS.map((k) => [k, S()[k]])));

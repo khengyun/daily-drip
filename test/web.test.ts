@@ -43,6 +43,8 @@ test("a link is traded once for a session; the session works the API; the link a
   expect(skins.map((s) => `${s.n}|${s.l}|${s.r}`)).toEqual(["Prime Classic|Prime|Premium", "Reaver Vandal|Reaver|Premium"]);
   const page = await x.call("/");
   expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+  // The script is loaded under a fingerprint of its contents, so no cache pairs a new page with an old script.
+  expect(await page.text()).toMatch(/src="\/app\.js\?v=[0-9a-f]{12}"/);
 });
 
 test("an expired link is refused; someone who isn't linked gets the not-linked answer", async () => {
