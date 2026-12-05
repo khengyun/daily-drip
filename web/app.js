@@ -7,6 +7,12 @@ const MAX_TILES = 160;
 const SESSION = "daily-drip.session";
 
 const $ = (sel) => document.querySelector(sel);
+const ICON = {
+  heart: '<svg class="i heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>',
+  search: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  close: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  plus: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+};
 const app = $("#app");
 let T = {};
 let skins = [];
@@ -26,14 +32,14 @@ let toastTimer = 0;
 function toast(text, bad = false) {
   const el = $("#toast");
   el.textContent = text;
-  el.className = `toast on${bad ? " bad" : ""}`;
+  el.className = `toast glass on${bad ? " bad" : ""}`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.className = "toast"), 2200);
+  toastTimer = setTimeout(() => (el.className = "toast glass"), 2200);
 }
 
 function center(text) {
   app.className = "center";
-  app.textContent = text;
+  app.innerHTML = `<div class="empty glass">${esc(text)}</div>`;
 }
 
 async function api(path, init = {}) {
@@ -100,23 +106,23 @@ function grouped(list) {
 // ---------- drawing ----------
 
 function tile(s, mark, today) {
-  const cls = ["tile", mark, today.has(fold(s.n)) ? "today" : ""].filter(Boolean).join(" ");
-  return `<button class="${cls}" data-skin="${esc(s.n)}" title="${esc(s.n)}">
-    <span class="heart">${mark ? "♥" : "♡"}</span>
+  const cls = ["item", mark].filter(Boolean).join(" ");
+  return `<button class="${cls}" data-skin="${esc(s.n)}" aria-pressed="${mark === "mine"}">
+    ${ICON.heart}
     <span class="pic">${s.i ? `<img loading="lazy" decoding="async" alt="" src="${esc(s.i)}">` : ""}</span>
     <span class="name">${esc(s.n)}</span>
-    <span class="sub"><span>${esc(s.w)}</span></span>${today.has(fold(s.n)) ? `<span class="tag">${esc(T.wishInShop)}</span>` : ""}
+    <span class="gun">${esc(s.w)}</span>
+    ${today.has(fold(s.n)) ? `<span class="core">${esc(T.wishInShop)}</span>` : ""}
   </button>`;
 }
 
 function groupHtml(g, exact, pats, today) {
   const color = g.color ? `#${g.color}` : "var(--accent)";
   const skinsSorted = [...g.skins].sort((a, b) => a.n.localeCompare(b.n));
-  return `<section class="group">
+  return `<section class="group glass">
     <div class="ghead">
-      <span class="bar" style="background:${color}"></span>
       <span class="gname">${esc(g.line)}</span>
-      ${g.rarity ? `<span class="rar" style="color:${color};border-color:${color}66">${esc(g.rarity)}</span>` : ""}
+      ${g.rarity ? `<span class="rar" style="color:${color}">${esc(g.rarity)}</span>` : ""}
     </div>
     <div class="grid">${skinsSorted.map((s) => tile(s, markOf(s, exact, pats), today)).join("")}</div>
   </section>`;
@@ -134,15 +140,15 @@ function render() {
   const hint = $(".hint");
 
   if (!query.trim()) {
-    hint.textContent = "";
     const mine = skins.filter((s) => exact.has(fold(s.n)));
     const chips = pats.length
-      ? `<div class="over">${esc(T.actWatching)}</div><div class="chips">${pats.map((p) => `<span class="chip">${esc(p)}<button data-remove="${esc(p)}" aria-label="remove">×</button></span>`).join("")}</div>`
+      ? `<div class="notes glass"><div class="overline">${esc(T.actWatching)}</div><div class="chips">${pats.map((p) => `<span class="chip">${esc(p)}<button data-remove="${esc(p)}" aria-label="remove">${ICON.close}</button></span>`).join("")}</div></div>`
       : "";
     const groups = grouped(mine.map((s) => ({ s, score: 0 })));
+    hint.textContent = state.entries.length ? T.actYours : "";
     out.innerHTML = state.entries.length
-      ? `${chips}${mine.length ? `<div class="over">${esc(T.actYours)}</div>` : ""}<div class="flow">${groups.map((g) => groupHtml(g, exact, pats, today)).join("")}</div>`
-      : `<div class="empty">${esc(T.actEmpty)}</div>`;
+      ? `${chips}<div class="flow">${groups.map((g) => groupHtml(g, exact, pats, today)).join("")}</div>`
+      : `<div class="empty glass">${esc(T.actEmpty)}</div>`;
     return;
   }
 
@@ -151,30 +157,33 @@ function render() {
   // Watching a name only helps when it's part of skin names (several now, or none yet): "vandal exclusive" matches skins, but no name.
   const inNames = found.filter(({ s }) => fold(s.n).includes(fold(q))).length;
   const canWatch = q.length >= 2 && !state.entries.some((e) => fold(e) === fold(q)) && (inNames > 1 || found.length === 0);
-  const watch = canWatch ? `<button class="watch" data-watch="${esc(q)}">＋ ${esc(fill(T.actWatch, { q }))}</button>` : "";
+  const watch = canWatch ? `<button class="watch glass" data-watch="${esc(q)}">${ICON.plus}${esc(fill(T.actWatch, { q }))}</button>` : "";
   if (!found.length) {
     hint.textContent = "";
-    out.innerHTML = `${watch}<div class="empty">${esc(fill(T.actNoMatch, { q }))}</div>`;
+    out.innerHTML = `${watch}<div class="empty glass">${esc(fill(T.actNoMatch, { q }))}</div>`;
     return;
   }
   found.sort((a, b) => a.score - b.score);
   const shown = found.slice(0, MAX_TILES);
-  hint.textContent = found.length > MAX_TILES ? fill(T.actMoreResults, { shown: MAX_TILES, n: found.length }) : "";
+  hint.textContent = found.length > MAX_TILES ? fill(T.actMoreResults, { shown: MAX_TILES, n: found.length }) : fill(T.actResults, { n: found.length });
   out.innerHTML = `${watch}<div class="flow">${grouped(shown).map((g) => groupHtml(g, exact, pats, today)).join("")}</div>`;
 }
 
 function shell() {
   app.className = "wrap";
   app.innerHTML = `
-    <header><span class="brand"><img class="logo" src="/logo.png" alt="daily-drip"><h1>${esc(T.actTitle)}</h1></span><span class="count"></span></header>
-    <div class="search">
-      <label>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <header class="bar glass">
+      <div class="brand">
+        <img class="logo" src="/logo.png" alt="">
+        <div><div class="overline">daily-drip</div><h1>${esc(T.actTitle)}</h1></div>
+        <span class="count"></span>
+      </div>
+      <label class="field">${ICON.search}
         <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="${esc(T.actSearch)}">
-        <button class="clear" aria-label="clear">×</button>
+        <button class="clear" aria-label="clear">${ICON.close}</button>
       </label>
-      <div class="hint"></div>
-    </div>
+      <div class="hint overline"></div>
+    </header>
     <div id="out"></div>`;
   const input = $("#q");
   input.addEventListener("input", () => {

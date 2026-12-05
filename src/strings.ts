@@ -214,6 +214,7 @@ export const DEFAULT_STRINGS = {
   actLoading: "Loading…",
   actOutside: "Open this page from Discord: ♥ Wishlist in /drip gives you a private link.",
   actFailed: "Couldn't load: {why}",
+  actResults: "{n} skins",
   actMoreResults: "Showing {shown} of {n}: type more to narrow it down.",
   actExpired: "This link has expired or was already used: press ♥ Wishlist in /drip for a new one.",
   btnOpenSearch: "🔎 Search & add skins",

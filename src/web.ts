@@ -57,12 +57,12 @@ const FONT_FILE = /^\/fonts\/(BricolageGrotesque-ExtraBold|Geist-Regular|Geist-M
 /** The page's words, from the strings table (so the lines file can translate them). */
 const PAGE_STRINGS = [
   "actTitle", "actSearch", "actYours", "actEmpty", "actNoMatch", "actWatch", "actWatching", "actFull", "actLoading",
-  "actOutside", "actExpired", "actFailed", "actMoreResults", "wishInShop", "actAdded", "actRemoved", "actNotLinked",
+  "actOutside", "actExpired", "actFailed", "actResults", "actMoreResults", "wishInShop", "actAdded", "actRemoved", "actNotLinked",
 ] as const satisfies readonly (keyof Strings)[];
 
 /** No scripts or connections but our own; pictures from valorant-api; never framed. */
 const SECURITY_HEADERS = {
-  "content-security-policy": `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' ${MEDIA}; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+  "content-security-policy": `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${MEDIA}; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
 };
