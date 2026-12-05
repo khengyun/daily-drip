@@ -333,7 +333,8 @@ html.staged { overflow: hidden; }
 /* The render is 512px wide at most (valorant-api has nothing larger): shown at its own size, never stretched past 1.5x. */
 .hero { display: flex; justify-content: flex-start; }
 .hero-img { width: min(100%, 768px); max-width: calc(512px * 1.5); height: auto; object-fit: contain; transform-origin: center; will-change: transform; filter: drop-shadow(0 40px 50px #08080de6) drop-shadow(0 0 60px color-mix(in oklab, var(--l1) 35%, transparent)); }
-.info { display: flex; flex-direction: column; gap: 22px; max-width: 640px; }
+/* Anchored at the top, so rows that load after opening only grow downward and never move the picture. */
+.info { display: flex; flex-direction: column; gap: 22px; max-width: 640px; align-self: start; margin-top: clamp(24px, 9vh, 120px); }
 .info > :not(.hero) { opacity: 0; will-change: transform, opacity; }
 .info .meta { display: flex; align-items: center; gap: 14px; }
 .info .meta .overline { color: var(--ink); }
@@ -391,6 +392,9 @@ html.lite { transition: none; }
 html.lite .tile, html.lite .slot, html.lite .set, html.lite .person, html.lite .night { animation: none; }
 html.lite .tile, html.lite .slot:not(.hit):not(.empty) { background-image: none; }
 html.lite .slot.hit, html.lite .today .tile.hit { translate: none; }
+
+/* A tile picture the stage is flying to or from: held at rest (no hover lift or tilt) so the hand-off lands exactly. */
+.at-rest, .slot:hover .art img.at-rest { transform: none !important; transition: none !important; }
 
 /* The flight from a result into its slot. */
 .flight { position: fixed; z-index: var(--z-flight); pointer-events: none; object-fit: contain; filter: drop-shadow(0 18px 18px #08080dcc); }

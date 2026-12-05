@@ -563,12 +563,31 @@ async function openStage(name, fromImg) {
   const reelEl = $(".reel", el);
   void light(s.i, 2);
 
-  // Where the art starts (its tile) and lands (the hero), as a transform on the hero.
+  // Where the art starts (its tile) and lands (the hero), as a transform on the hero. The tile's
+  // picture is measured at rest (no hover lift or tilt), since that is where it will sit again.
   await (hero.decode?.().catch(() => null));
-  const src = fromImg?.getBoundingClientRect();
-  const dst = hero.getBoundingClientRect();
-  const from = src && src.width && fromImg.isConnected ? { x: src.left + src.width / 2 - (dst.left + dst.width / 2), y: src.top + src.height / 2 - (dst.top + dst.height / 2), s: Math.min(src.width / dst.width, src.height / dst.height) } : { x: 0, y: 40, s: 0.92 };
+  // The hero's own resting box, measured fresh each time: the stage's column grows as levels load.
+  const heroBox = () => {
+    const t = hero.style.transform;
+    hero.style.transform = "none";
+    const r = hero.getBoundingClientRect();
+    hero.style.transform = t;
+    return r;
+  };
+  const offset = (img) => {
+    const dst = heroBox();
+    img?.classList.add("at-rest");
+    const r = img?.isConnected ? img.getBoundingClientRect() : null;
+    return r && r.width ? { x: r.left + r.width / 2 - (dst.left + dst.width / 2), y: r.top + r.height / 2 - (dst.top + dst.height / 2), s: Math.min(r.width / dst.width, r.height / dst.height) } : null;
+  };
+  let from = offset(fromImg) ?? { x: 0, y: 40, s: 0.92 };
   if (fromImg) fromImg.style.opacity = "0";
+  /** The skin's picture on the page now (the board may have been redrawn while the stage was open). */
+  const homeImg = () => {
+    if (fromImg?.isConnected) return fromImg;
+    const near = [...document.querySelectorAll(".page img")].filter((i) => i.src === hero.src && i.closest(".tile, .slot") && i.getBoundingClientRect().width);
+    return near[0] ?? null;
+  };
   let p = 0, drag = { x: 0, y: 0 }, anim = null;
   const paint = () => {
     const q = Math.max(0, p);
@@ -637,6 +656,11 @@ async function openStage(name, fromImg) {
       const box = $(".levels", el);
       box.hidden = false;
       box.innerHTML = `<div class="overline">${esc(T.stageLevels)}</div><div class="seg lv">${body.levels.map((l) => `<button data-video="${esc(l.video ?? body.video ?? "")}" data-bytes="${l.video ? (l.bytes ?? "") : (body.bytes ?? "")}" aria-checked="false"><b>${l.level}</b>${roll(l.item ?? T.stageBase)}</button>`).join("")}</div>`;
+      // The level that is playing when the stage opens is ticked: the one whose clip is the opening
+      // video (the highest such level), else the base level.
+      const buttons = [...box.querySelectorAll("button")];
+      const playing = buttons.filter((b) => body.video && b.dataset.video === body.video).pop() ?? buttons[0];
+      playing?.setAttribute("aria-checked", "true");
       box.addEventListener("click", (e) => {
         const b = e.target.closest("[data-video]");
         if (!b) return;
@@ -712,12 +736,21 @@ async function openStage(name, fromImg) {
     if (stage === api_) stage = null;
     document.documentElement.classList.remove("staged");
     void light(null);
+    // Land where the picture rests now: re-measured, and found again if the board was redrawn.
+    const home = homeImg();
+    if (home && home !== fromImg) {
+      if (fromImg) fromImg.style.opacity = "", fromImg.classList.remove("at-rest");
+      home.style.opacity = "0";
+    }
+    from = offset(home) ?? from;
     // A flick hands its speed to the way home (in progress units per second).
     const dist = Math.max(120, Math.hypot(from.x, from.y));
     go(0, -Math.max(0, vy) / dist, {
       onDone: () => {
         el.remove();
-        if (fromImg) fromImg.style.opacity = "";
+        if (home) home.style.opacity = "";
+        // Let the hover effects come back only after the swap, so nothing moves at the hand-off.
+        requestAnimationFrame(() => home?.classList.remove("at-rest"));
       },
     });
     const d0 = { ...drag };
