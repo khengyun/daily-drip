@@ -124,6 +124,8 @@ function fake(kind: Kind, userId: string, customId: string, extra: Record<string
     isFromMessage: () => true,
     reply: rec("reply"),
     update: rec("update"),
+    deferUpdate: rec("deferUpdate"),
+    followUp: rec("followUp"),
     showModal: rec("modal"),
     deferReply: rec("defer"),
     editReply: rec("edit"),
@@ -155,8 +157,8 @@ test("the wishlist form adds to the person's own list and redraws it", async () 
   await x.panel.onInteraction(i);
   expect(x.friendShop.wishlist).toEqual(["Reaver Vandal"]);
   expect(x.ownerShop.wishlist).toEqual([]);
-  expect(events[0]?.kind).toBe("update");
-  expect(events[0]?.options.content).toContain("✓ Added **Reaver Vandal**.");
+  expect(events.map((e) => e.kind)).toEqual(["deferUpdate", "edit"]);
+  expect(events[1]?.options.content).toContain("✓ Added **Reaver Vandal**.");
 });
 
 test("the menu under someone's shop adds the skin to the clicker's own wishlist; strangers are told to link", async () => {

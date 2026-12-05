@@ -22,6 +22,9 @@ After every shop reset, a Discord bot on `home-server` fetches the owner's 4 dai
 | `/wishlist add/remove/list/clear` | **♥ Wishlist** in `/drip`: the list, a menu to remove entries, **Add a skin** (a form: a store skin's exact name, or part of a name for every skin with it), **Clear**; and **♥ Add a skin to my wishlist** under every shop post, which adds to the clicker's own list |
 | `/preview skin: level:` | **▶ Preview a skin** in `/drip` (a form: skin, optional level) and the menu under every shop post; the card and video are now only for the person who asked |
 | `/link`, `/unlink` | **🔗 Link Riot account** in `/drip` (the same steps, sign-in button and paste form); **Unlink** asks to confirm first |
+| (new) | **🔄 Link again** in `/drip` for linked members: replaces a sign-in that stopped working without unlinking first (highlighted when it's dead; the panel used to show only Unlink, so a friend unlinked and found no way back). Unlinking ends with a Link button. |
+| (new) | **👀 See someone's shop…** in `/drip`: anyone's shop from the last fetch, only for the person asking; it never signs in as them. |
+| (new) | The wishlist view shows a picture: the entries' skins grouped by skin line, the rarest first, each with its image and gun; skins in today's shop glow; a part of a name (Reaver) shows its line, up to 8 skins each and 30 in all; names no store skin has yet are listed apart. |
 | `/help` | **❓ How it works** in `/drip`; **Post it for everyone** shares it in the shop channel |
 | `/recap on/off/join/leave/trigger/list/remove` | The recap buttons in `/drip` (Match Recap Spec) |
 

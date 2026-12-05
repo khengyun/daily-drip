@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import satori from "satori";
 import { log } from "../log.ts";
-import type { CatalogNames } from "../catalog.ts";
+import type { Catalog, CatalogNames } from "../catalog.ts";
 import type { MatchRecap, RecapPlayer } from "../recap.ts";
 import { teamByAcs, teamResult } from "../recap.ts";
 import { fill, S } from "../strings.ts";
@@ -878,4 +878,155 @@ export function renderLegendCard(): Promise<Uint8Array> {
     throw err;
   });
   return legendPng;
+}
+
+// ---------- the wishlist card ----------
+
+/** One skin on the wishlist card. */
+export interface WishTile {
+  name: string;
+  weapon: string;
+  icon: string | null;
+  inShop: boolean;
+}
+
+/** A skin line (collection) on the wishlist card, with its rarity. */
+export interface WishGroup {
+  line: string;
+  rarity: string | null;
+  /** "rrggbb". */
+  color: string | null;
+  tiles: WishTile[];
+  /** Skins the entries matched beyond the tiles shown. */
+  more: number;
+}
+
+const RARITY_ORDER = ["Ultra", "Exclusive", "Premium", "Deluxe", "Select"];
+const MAX_TILES = 30;
+const TILES_PER_ENTRY = 8;
+
+/**
+ * The wishlist as skin lines and rarities: each entry is a store skin's exact name (one skin) or
+ * part of a name (every store skin with it, up to 8 shown). Grouped by skin line, the rarest first;
+ * entries no store skin matches yet are returned apart. Pure, for tests.
+ */
+export function wishlistGroups(entries: string[], catalog: Catalog | null, todaysNames: string[]): { groups: WishGroup[]; unmatched: string[] } {
+  const store = Object.values(catalog?.skins ?? {}).filter((s) => s.level === 1 && s.tier);
+  const inShop = new Set(todaysNames.map((n) => n.toLowerCase()));
+  const byLine = new Map<string, WishGroup>();
+  const seen = new Set<string>();
+  const unmatched: string[] = [];
+  let shown = 0;
+  for (const entry of entries) {
+    const q = entry.toLowerCase();
+    const exact = store.filter((s) => s.name.toLowerCase() === q);
+    const matches = (exact.length ? exact : store.filter((s) => s.name.toLowerCase().includes(q))).sort((a, b) => a.name.localeCompare(b.name));
+    if (matches.length === 0) {
+      unmatched.push(entry);
+      continue;
+    }
+    matches.forEach((s, i) => {
+      if (seen.has(s.name)) return;
+      seen.add(s.name);
+      const tier = s.tier ? catalog?.tiers[s.tier] : undefined;
+      const line = s.collection ?? s.name;
+      const group = byLine.get(line) ?? { line, rarity: tier?.name ?? null, color: tier?.color ?? null, tiles: [], more: 0 };
+      byLine.set(line, group);
+      if (i < TILES_PER_ENTRY && shown < MAX_TILES) {
+        group.tiles.push({ name: s.name, weapon: s.weapon, icon: s.icon, inShop: inShop.has(s.name.toLowerCase()) });
+        shown++;
+      } else group.more++;
+    });
+  }
+  const rank = (r: string | null) => {
+    const i = r ? RARITY_ORDER.findIndex((x) => r.toLowerCase().startsWith(x.toLowerCase())) : -1;
+    return i < 0 ? RARITY_ORDER.length : i;
+  };
+  const groups = [...byLine.values()].sort((a, b) => rank(a.rarity) - rank(b.rarity) || a.line.localeCompare(b.line));
+  return { groups, unmatched };
+}
+
+const WISH_WIDTH = 1200;
+
+export function wishlistTree(groups: WishGroup[], unmatched: string[], images: Record<string, string>, count: number, max: number): Node {
+  const inner = WISH_WIDTH - 2 * PAD;
+  const tileWidth = (inner - 2 * 16) / 3 - 2 * 14 - 2;
+  const tile = (t: WishTile) =>
+    el(
+      "div",
+      {
+        width: tileWidth,
+        flexDirection: "column",
+        gap: 6,
+        padding: 14,
+        borderRadius: 20,
+        backgroundColor: t.inShop ? undefined : T.glassFill,
+        backgroundImage: t.inShop ? `linear-gradient(160deg, ${T.halo1}33, ${T.halo2}1f 50%, ${T.glassFillStrong} 90%)` : undefined,
+        border: `1px solid ${t.inShop ? `${T.halo1}88` : T.glassEdge}`,
+        boxShadow: t.inShop ? T.haloGlow : "none",
+      },
+      el("div", { height: 92, alignItems: "center", justifyContent: "center" },
+        t.icon && images[t.icon] ? img(images[t.icon] as string, { maxWidth: tileWidth, maxHeight: 92, objectFit: "contain" }) : el("div", { ...sans, fontSize: 15, color: T.lineStrong }, "—"),
+      ),
+      el("div", { ...sans, fontSize: 17, fontWeight: 600, color: T.ink }, t.name),
+      el("div", { justifyContent: "space-between", alignItems: "center" },
+        el("div", { ...sans, fontSize: 14, color: T.inkMuted }, t.weapon),
+        t.inShop ? el("div", { ...mono, fontSize: 12, fontWeight: 600, letterSpacing: 1.5, textTransform: "uppercase", color: T.halo1 }, S().wishInShop) : null,
+      ),
+    );
+  const group = (g: WishGroup) => {
+    const color = g.color ? `#${g.color}` : T.accent;
+    return el(
+      "div",
+      { flexDirection: "column", gap: 12 },
+      el("div", { alignItems: "center", gap: 12 },
+        el("div", { width: 5, height: 26, borderRadius: 3, backgroundColor: color }),
+        el("div", { fontFamily: "Bricolage", fontWeight: 800, fontSize: 28, color: T.ink, letterSpacing: -0.5 }, g.line),
+        g.rarity ? el("div", { ...mono, fontSize: 13, fontWeight: 600, letterSpacing: 1.5, textTransform: "uppercase", color, padding: "3px 10px", borderRadius: 9999, border: `1px solid ${color}66` }, g.rarity) : null,
+        g.more ? el("div", { ...sans, fontSize: 15, color: T.inkMuted }, fill(S().wishMore, { n: g.more })) : null,
+      ),
+      el("div", { gap: 16, flexWrap: "wrap" }, ...g.tiles.map(tile)),
+    );
+  };
+  return el(
+    "div",
+    {
+      width: inner,
+      flexDirection: "column",
+      gap: 26,
+      padding: PAD,
+      backgroundImage: [`radial-gradient(circle at 8% 0%, ${T.halo1}44 0%, transparent 34%)`, `radial-gradient(circle at 30% 4%, ${T.halo2}33 0%, transparent 30%)`, `radial-gradient(circle at 100% 100%, ${T.spark}1a 0%, transparent 36%)`].join(", "),
+    },
+    el("div", { alignItems: "baseline", gap: 16 },
+      el("div", { fontFamily: "Bricolage", fontWeight: 800, fontSize: 44, color: T.ink, letterSpacing: -1 }, S().wishCardTitle),
+      el("div", { ...mono, fontSize: 18, color: T.inkMuted }, `${count}/${max}`),
+    ),
+    ...groups.map(group),
+    unmatched.length
+      ? el("div", { flexDirection: "column", gap: 8 },
+          overline(S().wishUnmatched, T.inkMuted),
+          el("div", { gap: 10, flexWrap: "wrap" }, ...unmatched.map((u) => el("div", { ...sans, fontSize: 16, color: T.ink, padding: "4px 12px", borderRadius: 9999, backgroundColor: T.glassFill, border: `1px solid ${T.glassEdge}` }, u))),
+        )
+      : null,
+  );
+}
+
+/** The wishlist as a picture: skin lines by rarity, each skin with its image; today's shop hits glow. Null when empty. */
+export async function renderWishlistCard(entries: string[], catalog: Catalog | null, todaysNames: string[], max: number, fetchFn: typeof fetch = fetch): Promise<Uint8Array | null> {
+  if (entries.length === 0) return null;
+  const { groups, unmatched } = wishlistGroups(entries, catalog, todaysNames);
+  const urls = [...new Set(groups.flatMap((g) => g.tiles.flatMap((t) => (t.icon ? [t.icon] : []))))];
+  const images: Record<string, string> = {};
+  const queue = [...urls];
+  const worker = async () => {
+    for (let url = queue.shift(); url; url = queue.shift()) {
+      const data = await fetchImage(url, fetchFn);
+      if (data) images[url] = data;
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+  const [loadedFonts] = await Promise.all([fonts(), wasm()]);
+  const svg0 = await satori(wishlistTree(groups, unmatched, images, entries.length, max) as never, { width: WISH_WIDTH, fonts: loadedFonts, loadAdditionalAsset: loadGlyphs() as never });
+  const height = Number(svg0.match(/height="(\d+(?:\.\d+)?)"/)?.[1] ?? 600);
+  return new Resvg(compose(svg0, WISH_WIDTH, height, null), { background: T.ground }).render().asPng();
 }

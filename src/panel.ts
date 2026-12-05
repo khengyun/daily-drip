@@ -38,7 +38,7 @@ import { helpEmbed, type HelpInfo, nextReset } from "./help.ts";
 import { track } from "./inflight.ts";
 import { log } from "./log.ts";
 import { SHOP_PREVIEW_MENU, SHOP_WISH_MENU, shopMessage } from "./notify/discord.ts";
-import { renderLegendCard } from "./notify/recapCard.ts";
+import { renderLegendCard, renderWishlistCard } from "./notify/recapCard.ts";
 import { LEGEND_BUTTON } from "./notify/recapMessage.ts";
 import type { RecapActions } from "./recapCommands.ts";
 import { fill, S } from "./strings.ts";
@@ -255,6 +255,18 @@ export function createPanel(deps: PanelDeps) {
     return wishlistView(shop.getWishlist(), liveSnapshot(shop, deps.commands)?.offers ?? [], notice);
   }
 
+  /** The wishlist view with its picture (skin lines by rarity), replacing any old picture. */
+  async function withWishlistCard(userId: string, view: ReturnType<typeof wishlistView>) {
+    const shop = shopFor(userId, deps.commands);
+    const entries = shop?.getWishlist() ?? [];
+    const today = shop ? (liveSnapshot(shop, deps.commands)?.offers ?? []).map((o) => o.name) : [];
+    const png = entries.length ? await renderWishlistCard(entries, deps.commands.catalog?.() ?? null, today, MAX_ENTRIES).catch((err: unknown) => (log.warn("wishlist card failed", { error: err }), null)) : null;
+    const { flags: _f, ...rest } = view;
+    return png
+      ? { ...rest, embeds: [{ color: 0xcba6f7, image: { url: "attachment://wishlist.png" } }], files: [{ attachment: Buffer.from(png), name: "wishlist.png" }], attachments: [] }
+      : { ...rest, embeds: [], attachments: [] };
+  }
+
   /** Redraw the panel the button was on, with a line about what changed. */
   async function redraw(i: Interaction & { update: (o: object) => Promise<unknown> }, notice: string): Promise<void> {
     const { flags: _flags, ...message } = panelMessage(view(i.user.id, notice));
@@ -275,7 +287,10 @@ export function createPanel(deps: PanelDeps) {
           return;
         case ID.wishlist: {
           const v = myWishlist(userId);
-          await i.reply(v ?? { content: refusal(deps.commands), flags: MessageFlags.Ephemeral });
+          if (!v) return void (await i.reply({ content: refusal(deps.commands), flags: MessageFlags.Ephemeral }));
+          // Drawing the picture takes a moment: acknowledge first.
+          await i.deferReply({ flags: MessageFlags.Ephemeral });
+          await i.editReply(await withWishlistCard(userId, v));
           return;
         }
         case ID.preview:
@@ -336,8 +351,8 @@ export function createPanel(deps: PanelDeps) {
           if (!shop) return void (await i.reply({ content: refusal(deps.commands), flags: MessageFlags.Ephemeral }));
           const n = shop.getWishlist().length;
           await shop.setWishlist([]);
-          const { flags: _f, ...v } = wishlistView([], [], fill(S().cleared, { n, entries: n === 1 ? S().entryOne : S().entryMany }));
-          await i.update(v);
+          await i.deferUpdate();
+          await i.editReply(await withWishlistCard(userId, wishlistView([], [], fill(S().cleared, { n, entries: n === 1 ? S().entryOne : S().entryMany }))));
           return;
         }
       }
@@ -395,8 +410,9 @@ export function createPanel(deps: PanelDeps) {
           if (change.ok) entries = change.entries;
         }
         await shop.setWishlist(entries);
-        const { flags: _f, ...v } = wishlistView(entries, liveSnapshot(shop, deps.commands)?.offers ?? [], fill(S().removedEntries, { n: i.values.length, entries: i.values.length === 1 ? S().entryOne : S().entryMany }));
-        await i.update(v);
+        await i.deferUpdate();
+        const v = wishlistView(entries, liveSnapshot(shop, deps.commands)?.offers ?? [], fill(S().removedEntries, { n: i.values.length, entries: i.values.length === 1 ? S().entryOne : S().entryMany }));
+        await i.editReply(await withWishlistCard(i.user.id, v));
         return;
       }
       // The menus under a shop post.
@@ -439,10 +455,9 @@ export function createPanel(deps: PanelDeps) {
       if (change.ok) await shop.setWishlist(change.entries);
       const notice = change.ok ? fill(S().addedEntry, { entry: change.entry, extra: matches > 1 ? fill(S().matchesSkins, { n: matches }) : matches === 0 ? S().noSkinYet : "" }) : change.reason;
       const v = wishlistView(shop.getWishlist(), liveSnapshot(shop, deps.commands)?.offers ?? [], notice);
-      if (i.isFromMessage()) {
-        const { flags: _f, ...rest } = v;
-        await i.update(rest);
-      } else await i.reply(v);
+      if (i.isFromMessage()) await i.deferUpdate();
+      else await i.deferReply({ flags: MessageFlags.Ephemeral });
+      await i.editReply(await withWishlistCard(i.user.id, v));
     }
   }
 

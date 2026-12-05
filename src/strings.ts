@@ -186,6 +186,11 @@ export const DEFAULT_STRINGS = {
   peekNotLinked: "{who} isn't linked to the bot, so it doesn't have their shop.",
   peekNoShop: "{who}'s shop hasn't been fetched since the last reset yet.",
 
+  wishCardTitle: "Your wishlist",
+  wishInShop: "In today's shop",
+  wishMore: "+{n} more",
+  wishUnmatched: "No store skin has these names yet",
+
   // ---------- How it works ----------
   helpPanelName: "`/drip` · your panel",
   helpPanelIntro: "Everything about you, in one private panel with buttons:",

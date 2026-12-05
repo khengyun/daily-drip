@@ -3,7 +3,7 @@ import type { CatalogNames } from "../src/catalog.ts";
 import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cardTree, emojiCode, extras, fetchImage, forgetImages, IMAGE_RETRY_AFTER_MS, legendTree, loadArt, loadGlyphs, renderRecapCard, setArtDir, setLegendText, warmArt } from "../src/notify/recapCard.ts";
+import { cardTree, emojiCode, extras, fetchImage, forgetImages, IMAGE_RETRY_AFTER_MS, legendTree, loadArt, loadGlyphs, renderRecapCard, setArtDir, setLegendText, warmArt, wishlistGroups } from "../src/notify/recapCard.ts";
 
 // Images stay in memory in these tests, unless one sets a folder of its own.
 setArtDir("");
@@ -155,4 +155,23 @@ test("images are kept on disk: after a restart they come from there, not the net
     setArtDir("");
     forgetImages();
   }
+});
+
+test("the wishlist card: skin lines, rarest first; exact names are one skin, parts are the line; today's hits glow; unknown names apart", () => {
+  const skin = (name: string, weapon: string, collection: string, tier: string) => ({ name, weapon, icon: `https://x/${name}.png`, tier, collection, video: null, level: 1, levelItem: null, levelVideo: null });
+  const catalog = {
+    skins: {
+      a: skin("Reaver Vandal", "Vandal", "Reaver", "prem"),
+      b: skin("Reaver Knife", "Melee", "Reaver", "prem"),
+      c: skin("Glitchpop Odin", "Odin", "Glitchpop", "excl"),
+      d: skin("Prime Vandal", "Vandal", "Prime", "prem"),
+      e: { ...skin("Reaver Vandal", "Vandal", "Reaver", "prem"), level: 2 },
+    },
+    tiers: { prem: { name: "Premium", color: "d1548d" }, excl: { name: "Exclusive", color: "f5955b" } },
+  } as never;
+  const { groups, unmatched } = wishlistGroups(["Reaver", "prime vandal", "Glitchpop Odin", "Kuronami"], catalog, ["Prime Vandal"]);
+  expect(groups.map((g) => `${g.line} ${g.rarity}`)).toEqual(["Glitchpop Exclusive", "Prime Premium", "Reaver Premium"]);
+  expect(groups[2]!.tiles.map((t) => t.name)).toEqual(["Reaver Knife", "Reaver Vandal"]);
+  expect(groups[1]!.tiles[0]).toMatchObject({ name: "Prime Vandal", inShop: true });
+  expect(unmatched).toEqual(["Kuronami"]);
 });
