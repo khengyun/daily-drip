@@ -156,7 +156,17 @@ export function createWeb(deps: WebDeps): Web {
   const now = deps.now ?? Date.now;
   /** Link nonces already traded for a session, until they expire anyway. */
   const used = new Map<string, number>();
-  let skinsCache: { catalog: Catalog | null; version: number; body: string } | null = null;
+  let skinsCache: { catalog: Catalog | null; version: number; body: string; hash: string } | null = null;
+  /** The skin list, rebuilt when the catalog or the colours change; its hash versions its address. */
+  const skinList = () => {
+    const catalog = deps.catalog();
+    const version = deps.paletteVersion?.() ?? 0;
+    if (skinsCache?.catalog !== catalog || skinsCache.version !== version) {
+      const body = JSON.stringify(webSkins(catalog, deps.palette));
+      skinsCache = { catalog, version, body, hash: createHash("sha256").update(body).digest("hex").slice(0, 12) };
+    }
+    return skinsCache;
+  };
   const fetchFn = deps.fetch ?? fetch;
   /** A video's download size from Riot's CDN headers, asked once per URL. */
   const sizes = new Map<string, Promise<number | null>>();
@@ -189,6 +199,8 @@ export function createWeb(deps: WebDeps): Web {
       night: snap?.night && Date.parse(snap.night.expiresAt) > now() ? { expiresAt: snap.night.expiresAt, offers: snap.night.offers.map((o) => ({ ...slim(o), discountedVp: o.discountedVp, percent: o.percent })) } : null,
       owned: snap?.owned ?? null,
       max: MAX_ENTRIES,
+      // The skin list's version: its address changes whenever its content does, so it can be cached for good.
+      skins: skinList().hash,
     };
   };
 
@@ -226,10 +238,9 @@ export function createWeb(deps: WebDeps): Web {
         const userId = userOf(req);
         if (!userId) return json({ error: "expired", message: S().actExpired }, 401);
         if (path === "/api/skins" && req.method === "GET") {
-          const catalog = deps.catalog();
-          const version = deps.paletteVersion?.() ?? 0;
-          if (skinsCache?.catalog !== catalog || skinsCache.version !== version) skinsCache = { catalog, version, body: JSON.stringify(webSkins(catalog, deps.palette)) };
-          return new Response(skinsCache.body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "private, max-age=600", ...SECURITY_HEADERS } });
+          const list = skinList();
+          const versioned = new URL(req.url).searchParams.get("v") === list.hash;
+          return new Response(list.body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": versioned ? "private, max-age=31536000, immutable" : "no-cache", ...SECURITY_HEADERS } });
         }
         if (path === "/api/skin" && req.method === "GET") {
           const name = new URL(req.url).searchParams.get("name") ?? "";

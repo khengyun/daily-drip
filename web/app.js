@@ -229,7 +229,9 @@ function renderBoard() {
   for (const p of pats) {
     n++;
     const matches = skins.filter((s) => fold(s.n).includes(fold(p)));
-    slots.push(`<div class="slot w2 pat" data-slot="${esc(p)}">
+    // A watched name wears the colours of the first skin it matches that has any.
+    const pt = paint(matches.find((m) => m.p?.length));
+    slots.push(`<div class="slot w2 pat ${pt.cls}" style="${pt.style}" data-slot="${esc(p)}">
       <div class="top"><span class="chip">${esc(fill(T.actWatchCount, { n: matches.length }))}</span><span class="no">${two(n)}</span></div>
       <div class="word">${esc(p)}</div>
       <div class="strip">${matches.slice(0, 3).map((s) => (s.i ? `<img alt="" loading="lazy" src="${esc(s.i)}">` : "")).join("")}</div>
@@ -1015,7 +1017,9 @@ async function main() {
       session = localStorage.getItem(SESSION);
       if (!session) return center(T.actOutside);
     }
-    const [list, mine] = await Promise.all([api("/api/skins"), api("/api/wishlist")]);
+    // The wishlist first: it names the skin list's current version, so a stale cached list is never used.
+    const mine = await api("/api/wishlist");
+    const list = await api(`/api/skins?v=${encodeURIComponent(mine.body.skins ?? "")}`);
     skins = list.body;
     byName = new Map(skins.map((s) => [fold(s.n), s]));
     state = mine.body;

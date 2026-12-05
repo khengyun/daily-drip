@@ -47,7 +47,11 @@ test("a link is traded once for a session; the session works the API; the link a
   expect(await (await x.call("/api/shops", { headers: auth })).json()).toEqual([{ name: "tester", self: true, expiresAt: "2030-01-01T00:00:00.000Z", offers: [{ name: "Prime Classic", vp: 875 }] }]);
   expect((await x.call("/api/settings", { method: "POST", headers: auth, body: JSON.stringify({ action: "rm -rf" }) })).status).toBe(400);
   expect(x.wishlist()).toEqual(["Reaver Vandal"]);
-  const skins = (await (await x.call("/api/skins", { headers: auth })).json()) as { n: string; l: string; r: string }[];
+  const version = ((await (await x.call("/api/wishlist", { headers: auth })).json()) as { skins: string }).skins;
+  const listRes = await x.call(`/api/skins?v=${version}`, { headers: auth });
+  expect(listRes.headers.get("cache-control")).toContain("immutable");
+  expect((await x.call("/api/skins?v=old", { headers: auth })).headers.get("cache-control")).toBe("no-cache");
+  const skins = (await listRes.json()) as { n: string; l: string; r: string }[];
   expect(skins.map((s) => `${s.n}|${s.l}|${s.r}`)).toEqual(["Prime Classic|Prime|Premium", "Reaver Vandal|Reaver|Premium"]);
   const page = await x.call("/");
   expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
