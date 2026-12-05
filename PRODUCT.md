@@ -32,4 +32,4 @@ Three registers at once: a daily drop (today's shop is the event, bold type, som
 
 ## Accessibility & Inclusion
 
-WCAG 2.2 AA contrast for all text, including over the backdrop. Every control reachable and visible by keyboard. Motion has a reduced-motion alternative (no drift, travel or boil). text in the server's language, diacritics included, must render fully (Geist covers it; any display face must too).
+WCAG 2.2 AA contrast for all text, including over the backdrop. Every control reachable and visible by keyboard. Motion has a reduced-motion alternative (no drift, travel or boil). Text in the server's language, diacritics included, must render fully (Geist covers it; any display face must too).

@@ -95,7 +95,7 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 .count b { display: block; font: 800 clamp(28px, 2vw, 44px)/1 "Bricolage Grotesque", sans-serif; letter-spacing: -.02em; color: var(--ink); margin-bottom: 6px; }
 .count.full b { color: var(--danger); }
 .reset { padding: 20px 22px 22px; display: grid; gap: 12px; }
-.reset .lbl { font: 600 12px/16px "Geist Mono", monospace; letter-spacing: .06em; color: var(--ink-muted); }
+.reset .lbl { font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .06em; color: var(--ink-muted); }
 .reset .time { font: 800 clamp(48px, 3.6vw, 88px)/.9 "Bricolage Grotesque", sans-serif; letter-spacing: -.035em; }
 .reset .bar { height: 8px; background: var(--ground-deep); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
 .reset .bar i { display: block; height: 100%; transform-origin: left center; transform: scaleX(var(--left, .5)); background: linear-gradient(90deg, var(--halo-1), var(--halo-2)); transition: transform 1s linear; }
@@ -105,7 +105,7 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 .field input::placeholder { color: var(--ink-muted); }
 .field input:focus-visible { box-shadow: none; }
 .field input::-webkit-search-cancel-button { display: none; }
-.kbd { font: 600 12px/1 "Geist Mono", monospace; color: var(--ink-muted); padding: 6px 8px; box-shadow: inset 0 0 0 1px var(--line); border-radius: var(--r); }
+.kbd { font: 600 11px/1 "Geist Mono", monospace; color: var(--ink-muted); padding: 6px 8px; box-shadow: inset 0 0 0 1px var(--line); border-radius: var(--r); }
 .clear { display: none; place-items: center; width: 40px; height: 40px; border: 0; border-radius: var(--r); background: none; color: var(--ink-muted); cursor: pointer; }
 .clear.on { display: grid; }
 .clear.on + .kbd { display: none; }
@@ -115,12 +115,12 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 .results { flex: 1; min-height: 0; overflow: auto; padding: 0 22px 22px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .results[hidden] { display: none; }
 /* The results' heading floats over what scrolls under it: frosted, full width, with a soft lower edge. */
-.rhead { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 -22px 4px; padding: 14px 22px 12px; background: #1e1e2ecc; -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%); box-shadow: 0 1px 0 var(--line), 0 10px 14px -10px #08080dcc; font: 600 12px/16px "Geist Mono", monospace; letter-spacing: .06em; color: var(--ink-muted); }
-.watch { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 0; cursor: pointer; font: 600 12px/16px "Geist Mono", monospace; letter-spacing: .06em; color: var(--accent); }
+.rhead { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 -22px 4px; padding: 14px 22px 12px; background: #1e1e2ecc; -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%); box-shadow: 0 1px 0 var(--line), 0 10px 14px -10px #08080dcc; font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .06em; color: var(--ink-muted); }
+.watch { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 0; cursor: pointer; font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .06em; color: var(--accent); }
 .watch:hover { color: var(--ink); }
 .line { display: flex; align-items: center; gap: 10px; margin: 18px 0 10px; }
 .line:first-of-type { margin-top: 6px; }
-.line .name { font: 800 20px/1.1 "Bricolage Grotesque", sans-serif; letter-spacing: -.015em; }
+.line .name { font: 800 22px/1.1 "Bricolage Grotesque", sans-serif; letter-spacing: -.015em; }
 .chip { display: inline-flex; align-items: center; gap: 6px; font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-muted); }
 .chip::before { content: ""; width: 9px; height: 9px; background: var(--rc, var(--accent)); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--gap); }
@@ -130,8 +130,8 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 .tile.mine { box-shadow: inset 0 0 0 2px var(--accent); }
 .tile .art { flex: 1; display: grid; place-items: center; min-height: 64px; margin: 4px 0 10px; }
 .tile .art img { max-width: 100%; max-height: 70px; object-fit: contain; filter: drop-shadow(0 10px 12px #08080dcc); }
-.tile .nm { font: 600 13.5px/18px Geist, sans-serif; color: var(--ink); padding-right: 24px; }
-.tile .gn { font: 400 12px/16px Geist, sans-serif; color: var(--ink-muted); }
+.tile .nm { font: 600 13px/18px Geist, sans-serif; color: var(--ink); padding-right: 24px; }
+.tile .gn { font: 400 11px/16px Geist, sans-serif; color: var(--ink-muted); }
 .tile .mark { position: absolute; top: 10px; right: 10px; color: var(--ink-muted); }
 .tile:hover .mark { color: var(--ink); }
 .tile.mine .mark { color: var(--accent); }
@@ -153,7 +153,7 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 .today .tile.hit:hover { box-shadow: var(--halo-glow-lift); }
 .today .tile.hit:hover::before { background-position: 100% 0; }
 .today .tile.hit .nm, .today .tile.hit .gn, .today .tile.hit .mark { color: var(--on-halo); }
-.flag { align-self: flex-start; margin-top: 8px; font: 600 10.5px/14px "Geist Mono", monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--on-halo); padding: 3px 7px; background: #11111b1f; box-shadow: inset 0 0 0 1px #11111b59; }
+.flag { align-self: flex-start; margin-top: 8px; font: 600 11px/14px "Geist Mono", monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--on-halo); padding: 3px 7px; background: #11111b1f; box-shadow: inset 0 0 0 1px #11111b59; }
 .today .quiet { padding: 0 22px 22px; color: var(--ink-muted); }
 
 /* ---------- the board: a 25-slot bento ---------- */
@@ -176,7 +176,7 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 .slot:hover .art img { transform: scale(1.04) rotate(-1.5deg); }
 .slot .nm { font: 600 clamp(13px, .95vw, 17px)/1.25 Geist, sans-serif; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slot.big .nm { font: 800 clamp(22px, 1.7vw, 36px)/1.05 "Bricolage Grotesque", sans-serif; letter-spacing: -.02em; white-space: normal; }
-.slot .gn { font: 400 12.5px/18px Geist, sans-serif; color: var(--ink-muted); }
+.slot .gn { font: 400 13px/18px Geist, sans-serif; color: var(--ink-muted); }
 .slot .rm { position: absolute; top: 8px; right: 8px; z-index: 2; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--r); background: var(--ground-deep); color: var(--ink-muted); cursor: pointer; opacity: 0; transition: opacity var(--dur-hover) var(--ease-out-expo), color var(--dur-hover) var(--ease-out-expo); }
 .slot:hover .rm, .slot:focus-within .rm { opacity: 1; }
 .slot:hover .no, .slot:focus-within .no { opacity: 0; }
@@ -205,7 +205,7 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 
 /* ---------- sections ---------- */
 .tabs { display: flex; gap: 0; margin: 0 22px 14px; box-shadow: inset 0 0 0 1px var(--line); }
-.tabs button { flex: 1; min-width: 0; height: 42px; padding: 0 8px; border: 0; border-radius: 0; background: none; color: var(--ink-muted); font: 600 12px/16px "Geist Mono", monospace; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background var(--dur-hover) var(--ease-out-expo), color var(--dur-hover) var(--ease-out-expo); }
+.tabs button { flex: 1; min-width: 0; height: 42px; padding: 0 8px; border: 0; border-radius: 0; background: none; color: var(--ink-muted); font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background var(--dur-hover) var(--ease-out-expo), color var(--dur-hover) var(--ease-out-expo); }
 .tabs button + button { box-shadow: inset 1px 0 0 var(--line); }
 .tabs button:hover { background: var(--surface); color: var(--ink); }
 .tabs button[aria-current="true"] { background: var(--ink); color: var(--ground-deep); }
@@ -213,9 +213,9 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 .view { display: flex; flex-direction: column; gap: var(--gap); }
 .view-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 4px 2px 10px; }
 .view-head h2 { margin: 0; font: 800 clamp(34px, 2.6vw, 64px)/.95 "Bricolage Grotesque", sans-serif; letter-spacing: -.035em; text-shadow: 0 2px 18px #11111b99; }
-.view-head .overline { font: 600 12px/16px "Geist Mono", monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--ink); }
+.view-head .overline { font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--ink); }
 .view-note { padding: 18px 22px; color: var(--ink-muted); }
-.overline { font: 600 12px/16px "Geist Mono", monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); }
+.overline { font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); }
 .set-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .set-head .name { font: 800 22px/1.1 "Bricolage Grotesque", sans-serif; letter-spacing: -.015em; }
 .frac { font: 600 13px/1 "Geist Mono", monospace; color: var(--ink-muted); }
@@ -228,7 +228,7 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 .tile.missing .nm { color: var(--ink-muted); }
 .tile.missing:hover img { filter: none; opacity: 1; }
 .flag.own { color: var(--spark); background: #94e2d51a; box-shadow: inset 0 0 0 1px #94e2d566; }
-.vp { font: 600 11.5px/16px "Geist Mono", monospace; color: var(--ink); }
+.vp { font: 600 11px/16px "Geist Mono", monospace; color: var(--ink); }
 .tile.hit .vp { color: var(--on-halo); }
 .people { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: var(--gap); }
 .person, .night { padding: 18px; }
@@ -246,20 +246,20 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 .chart polyline { fill: none; stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .chart .gl { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .chart .gt { fill: var(--ink-muted); font: 600 12px "Geist Mono", monospace; text-anchor: end; }
-.table { width: 100%; border-collapse: collapse; font: 500 14px/20px Geist, sans-serif; }
+.table { width: 100%; border-collapse: collapse; font: 500 15px/20px Geist, sans-serif; }
 .table th { text-align: right; padding: 12px 18px 8px; font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); border-bottom: 1px solid var(--line); }
 .table td { text-align: right; padding: 10px 18px; border-bottom: 1px solid #45475a80; font-variant-numeric: tabular-nums; }
 .table td:first-child, .table th:first-child { text-align: left; font-weight: 600; }
 .facts { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
-.fact { display: grid; grid-template-columns: minmax(80px, 1fr) 2fr auto; align-items: center; gap: 12px; font: 500 14px/20px Geist, sans-serif; }
-.fact span:last-child { font: 600 12px/16px "Geist Mono", monospace; color: var(--ink-muted); }
+.fact { display: grid; grid-template-columns: minmax(80px, 1fr) 2fr auto; align-items: center; gap: 12px; font: 500 15px/20px Geist, sans-serif; }
+.fact span:last-child { font: 600 11px/16px "Geist Mono", monospace; color: var(--ink-muted); }
 .fact .bar { height: 6px; background: var(--ground-deep); }
 .fact .bar i { display: block; height: 100%; transform-origin: left center; transform: scaleX(var(--w)); background: var(--accent); }
 .settings { display: flex; flex-direction: column; gap: var(--gap); max-width: 980px; }
 .row-set { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 18px 22px; }
-.row-set .label { font: 600 16px/22px Geist, sans-serif; }
-.row-set .hint { color: var(--ink-muted); font-size: 14px; }
-.row-set .warn { color: var(--danger); font-size: 14px; margin-top: 4px; }
+.row-set .label { font: 600 15px/22px Geist, sans-serif; }
+.row-set .hint { color: var(--ink-muted); font-size: 15px; }
+.row-set .warn { color: var(--danger); font-size: 15px; margin-top: 4px; }
 .seg { display: inline-flex; box-shadow: inset 0 0 0 1px var(--line-strong); flex: none; }
 .seg button { height: 40px; padding: 0 16px; border: 0; border-radius: 0; background: none; color: var(--ink-muted); font: 600 13px/1 Geist, sans-serif; cursor: pointer; }
 .seg button + button { box-shadow: inset 1px 0 0 var(--line-strong); }
@@ -271,7 +271,7 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 /* The flight from a result into its slot. */
 .flight { position: fixed; z-index: var(--z-flight); pointer-events: none; object-fit: contain; filter: drop-shadow(0 18px 18px #08080dcc); }
 
-.toast { position: fixed; left: 50%; bottom: 24px; z-index: var(--z-toast); padding: 12px 20px; border-radius: var(--r); font: 500 14px/20px Geist, sans-serif; color: var(--ink); background: var(--glass-fill); -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%); box-shadow: 0 30px 60px -20px #08080de6, inset 0 0 0 1px var(--glass-edge); opacity: 0; transform: translate(-50%, 12px); transition: opacity var(--dur-exit) var(--ease-exit), transform var(--dur-exit) var(--ease-exit); pointer-events: none; }
+.toast { position: fixed; left: 50%; bottom: 24px; z-index: var(--z-toast); padding: 12px 20px; border-radius: var(--r); font: 500 15px/20px Geist, sans-serif; color: var(--ink); background: var(--glass-fill); -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%); box-shadow: 0 30px 60px -20px #08080de6, inset 0 0 0 1px var(--glass-edge); opacity: 0; transform: translate(-50%, 12px); transition: opacity var(--dur-exit) var(--ease-exit), transform var(--dur-exit) var(--ease-exit); pointer-events: none; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); transition: opacity var(--dur-enter) var(--ease-out-expo), transform var(--dur-enter) var(--ease-out-expo); }
 .toast.bad { color: var(--danger); }
 .center { display: grid; place-items: center; min-height: 100vh; padding: 24px; }
