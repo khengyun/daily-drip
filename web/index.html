@@ -365,8 +365,9 @@ html.staged { overflow: hidden; }
 .snd { position: absolute; right: 12px; bottom: 12px; display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 0; border-radius: var(--r); background: #11111bcc; color: var(--ink); font: 600 11px/1 "Geist Mono", monospace; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; }
 .snd[aria-pressed="true"] { color: var(--halo-1); }
 .levels { display: flex; flex-direction: column; gap: 10px; }
-.seg.lv { flex-wrap: wrap; }
-.seg.lv button { display: inline-flex; align-items: center; gap: 8px; }
+.seg.lv { display: flex; flex-wrap: wrap; }
+/* The levels share the full width: no empty tail after the last one. */
+.seg.lv button { flex: 1 1 0; min-width: max-content; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .seg.lv b { font: 800 14px/1 "Bricolage Grotesque", sans-serif; }
 .stage .x { position: absolute; top: clamp(14px, 2vw, 32px); right: clamp(14px, 2vw, 32px); display: grid; place-items: center; width: 48px; height: 48px; border: 0; border-radius: var(--r); background: var(--ground); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); cursor: pointer; }
 .stage .x:hover { background: var(--surface); }
