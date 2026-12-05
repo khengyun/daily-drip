@@ -31,6 +31,10 @@ const schema = z.object({
   // The coach (src/coach.ts): tips under each recap, written by Gemini. Off without a key.
   GEMINI_API_KEY: z.string().min(20, "looks too short for a Gemini API key").optional(),
   GEMINI_MODEL: z.string().regex(/^[a-z0-9.-]+(,\s*[a-z0-9.-]+)*$/, "a model name, or several separated by commas").optional(),
+  // The wishlist web page (src/web.ts): its public address. Needs TOKEN_KEY (the page's links are signed
+  // with a key derived from it). Served on WEB_PORT inside the container; publish it through a proxy.
+  WEB_URL: z.url({ protocol: /^https$/ }).transform((u) => u.replace(/\/+$/, "")).optional(),
+  WEB_PORT: z.coerce.number().int().min(1).max(65535).default(8080),
   // Seals members' refresh tokens (src/secretbox.ts). Without it, /link is off and only the owner is served.
   TOKEN_KEY: z
     .string()

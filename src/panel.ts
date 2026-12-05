@@ -93,6 +93,8 @@ export interface PanelDeps {
   riotNameOf: (userId: string) => string | null;
   /** Following a Riot ID (HenrikDev) is set up. */
   canFollow: boolean;
+  /** A fresh private link to the wishlist web page (src/web.ts); absent when the page isn't served. */
+  wishlistLink?: (userId: string) => string;
   help: () => HelpInfo;
   /** Posts in the channel, pinging nobody (the shared how-to). */
   announce: (content: string, embeds: APIEmbed[]) => Promise<void>;
@@ -120,6 +122,14 @@ export interface PanelView {
 type Row = ActionRowBuilder<MessageActionRowComponentBuilder>;
 const row = (...components: MessageActionRowComponentBuilder[]): Row => new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(...components);
 const button = (id: string, label: string, style = ButtonStyle.Secondary, disabled = false) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
+
+/** The wishlist's buttons with "Add a skin" swapped for a link to the search page. */
+function withSearchLink(r: Row, url: string): Row {
+  const ids = r.components.map((c) => (c.data as { custom_id?: string }).custom_id);
+  if (!ids.includes(ID.wlAdd)) return r;
+  const open = new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(url).setLabel(S().btnOpenSearch);
+  return row(open, ...r.components.filter((_, n) => ids[n] !== ID.wlAdd));
+}
 
 /** The panel: who you are to the bot, and a button for everything you can do. */
 export function panelMessage(v: PanelView): { content: string; embeds: APIEmbed[]; components: Row[]; flags: number; allowedMentions: { parse: [] } } {
@@ -350,7 +360,10 @@ export function createPanel(deps: PanelDeps) {
     const entries = shop?.getWishlist() ?? [];
     const today = shop ? (liveSnapshot(shop, deps.commands)?.offers ?? []).map((o) => o.name) : [];
     const png = entries.length ? await renderWishlistCard(entries, deps.commands.catalog?.() ?? null, today, MAX_ENTRIES).catch((err: unknown) => (log.warn("wishlist card failed", { error: err }), null)) : null;
-    const { flags: _f, ...rest } = view;
+    const { flags: _f, ...v } = view;
+    // With the web page on, "Add a skin" opens it (live search) instead of the menu picker.
+    const link = deps.wishlistLink?.(userId);
+    const rest = link ? { ...v, components: v.components.map((r) => withSearchLink(r, link)) } : v;
     return png
       ? { ...rest, embeds: [{ color: 0xcba6f7, image: { url: "attachment://wishlist.png" } }], files: [{ attachment: Buffer.from(png), name: "wishlist.png" }], attachments: [] }
       : { ...rest, embeds: [], attachments: [] };

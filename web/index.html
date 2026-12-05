@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>daily-drip · wishlist</title>
+<meta name="referrer" content="no-referrer">
+<style>
+@font-face { font-family: Bricolage; src: url("/fonts/BricolageGrotesque-ExtraBold.ttf") format("truetype"); font-weight: 800; font-display: swap; }
+@font-face { font-family: Geist; src: url("/fonts/Geist-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Geist; src: url("/fonts/Geist-Medium.ttf") format("truetype"); font-weight: 500; font-display: swap; }
+@font-face { font-family: Geist; src: url("/fonts/Geist-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
+@font-face { font-family: GeistMono; src: url("/fonts/GeistMono-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+@font-face { font-family: GeistMono; src: url("/fonts/GeistMono-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
+
+/* Enhalation on Catppuccin Mocha: glass on a dark ground, a warm halo, one accent. */
+:root {
+  --ground: #11111b; --base: #1e1e2e; --ink: #cdd6f4; --muted: #a6adc8; --faint: #6c7086;
+  --glass: rgba(205, 214, 244, 0.045); --glass-strong: rgba(205, 214, 244, 0.08); --edge: rgba(205, 214, 244, 0.10);
+  --accent: #cba6f7; --halo1: #fab387; --halo2: #f5c2e7; --red: #f38ba8;
+  --r: 18px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.4 Geist, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+body {
+  min-height: 100vh;
+  background-image:
+    radial-gradient(circle at 6% -4%, rgba(250, 179, 135, 0.22), transparent 34%),
+    radial-gradient(circle at 28% 0%, rgba(245, 194, 231, 0.14), transparent 30%),
+    radial-gradient(circle at 100% 100%, rgba(203, 166, 247, 0.10), transparent 40%);
+  background-attachment: fixed;
+}
+.wrap { max-width: 1180px; margin: 0 auto; padding: 22px 22px 60px; }
+header { display: flex; align-items: baseline; gap: 14px; margin-bottom: 14px; }
+h1 { font: 800 34px/1 Bricolage, Geist, sans-serif; letter-spacing: -0.8px; margin: 0; }
+.count { font: 600 14px GeistMono, monospace; color: var(--muted); padding: 3px 10px; border: 1px solid var(--edge); border-radius: 999px; }
+.count.full { color: var(--red); border-color: rgba(243, 139, 168, 0.4); }
+
+.search { position: sticky; top: 0; z-index: 5; padding: 10px 0 14px; }
+.search label { display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 54px; border-radius: 16px; background: rgba(30, 30, 46, 0.82); border: 1px solid var(--edge); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+.search input::-webkit-search-cancel-button { display: none; }
+.search label:focus-within { border-color: rgba(203, 166, 247, 0.55); box-shadow: 0 0 0 4px rgba(203, 166, 247, 0.12); }
+.search svg { flex: none; opacity: 0.6; }
+.search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--ink); font: 500 18px Geist, sans-serif; }
+.search input::placeholder { color: var(--faint); }
+.clear { border: 0; background: none; color: var(--muted); font-size: 22px; cursor: pointer; padding: 4px 6px; visibility: hidden; }
+.clear.on { visibility: visible; }
+.hint { margin: 8px 4px 0; color: var(--muted); font-size: 13px; min-height: 18px; }
+
+.watch { display: inline-flex; align-items: center; gap: 8px; margin: 4px 0 18px; padding: 9px 16px; border-radius: 999px; border: 1px dashed rgba(203, 166, 247, 0.5); background: rgba(203, 166, 247, 0.07); color: var(--accent); font: 600 14px Geist, sans-serif; cursor: pointer; }
+.watch:hover { background: rgba(203, 166, 247, 0.14); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 22px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 6px 5px 13px; border-radius: 999px; background: var(--glass); border: 1px solid var(--edge); font-size: 14px; }
+.chip button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 6px; border-radius: 999px; }
+.chip button:hover { color: var(--red); background: rgba(243, 139, 168, 0.12); }
+.over { font: 600 12px GeistMono, monospace; letter-spacing: 1.6px; text-transform: uppercase; color: var(--muted); margin: 6px 2px 10px; }
+
+.group { margin: 0 0 26px; }
+.ghead { display: flex; align-items: center; gap: 11px; margin: 0 2px 12px; }
+.bar { width: 5px; height: 24px; border-radius: 3px; }
+.gname { font: 800 23px/1.1 Bricolage, Geist, sans-serif; letter-spacing: -0.4px; }
+.rar { font: 600 11.5px GeistMono, monospace; letter-spacing: 1.5px; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; border: 1px solid; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 12px; }
+
+.tile { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 12px 12px 11px; border-radius: var(--r); background: var(--glass); border: 1px solid var(--edge); cursor: pointer; text-align: left; color: inherit; font: inherit; transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease; }
+.tile:hover { transform: translateY(-2px); border-color: rgba(205, 214, 244, 0.22); background: var(--glass-strong); }
+.tile:active { transform: translateY(0); }
+.tile.mine { border-color: rgba(203, 166, 247, 0.55); background: linear-gradient(160deg, rgba(203, 166, 247, 0.14), var(--glass) 60%); }
+.tile.today { border-color: rgba(250, 179, 135, 0.7); background: linear-gradient(160deg, rgba(250, 179, 135, 0.2), rgba(245, 194, 231, 0.1) 50%, var(--glass-strong) 90%); box-shadow: 0 0 26px rgba(250, 179, 135, 0.22); }
+.pic { height: 78px; display: flex; align-items: center; justify-content: center; margin-bottom: 4px; }
+.pic img { max-width: 100%; max-height: 78px; object-fit: contain; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.35)); }
+.name { font-weight: 600; font-size: 14.5px; line-height: 1.25; padding-right: 26px; }
+.sub { display: flex; justify-content: space-between; gap: 6px; color: var(--muted); font-size: 12.5px; }
+.tag { font: 600 10.5px GeistMono, monospace; letter-spacing: 1.2px; text-transform: uppercase; color: var(--halo1); margin-top: 2px; }
+/* Your wishlist: small groups sit side by side instead of one per row. */
+.flow { display: flex; flex-wrap: wrap; gap: 0 28px; }
+.flow .grid { display: flex; flex-wrap: wrap; }
+.flow .tile { width: 176px; }
+.heart { position: absolute; top: 9px; right: 10px; font-size: 18px; line-height: 1; color: var(--faint); }
+.tile.mine .heart { color: var(--accent); }
+.tile.covered .heart { color: var(--accent); opacity: 0.55; }
+
+.empty, .note { color: var(--muted); padding: 26px 4px; }
+.note { padding: 8px 4px 0; font-size: 13px; }
+.toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 30px); opacity: 0; padding: 10px 18px; border-radius: 999px; background: #313244; border: 1px solid var(--edge); font-weight: 500; transition: all 0.18s ease; pointer-events: none; z-index: 10; }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+.toast.bad { color: var(--red); }
+.center { display: flex; min-height: 70vh; align-items: center; justify-content: center; text-align: center; color: var(--muted); padding: 30px; }
+@media (max-width: 520px) { .flow .tile { width: calc(50vw - 17px); } .wrap { padding: 14px 12px 50px; } h1 { font-size: 28px; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; } .pic { height: 62px; } .pic img { max-height: 62px; } }
+</style>
+</head>
+<body>
+<div id="app" class="center">…</div>
+<div id="toast" class="toast"></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

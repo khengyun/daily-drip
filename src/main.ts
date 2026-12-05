@@ -7,11 +7,12 @@
 import { readFile } from "node:fs/promises";
 import { ensureOwner, type LinkedAccount, members, removeMember } from "./accounts.ts";
 import { fetchGameVersion, loadCatalog, storeSkins } from "./catalog.ts";
-import { type CommandDeps, listenForCommands, type MemberCommands, registerCommands } from "./commands.ts";
+import { type CommandDeps, listenForCommands, liveSnapshot, type MemberCommands, registerCommands, shopFor } from "./commands.ts";
 import { dripCommand, listenForPanel } from "./panel.ts";
 import { drain, inFlight } from "./inflight.ts";
 import { loadConfig } from "./config.ts";
-import { createHttp } from "./http.ts";
+import { createHttp, serveHttp } from "./http.ts";
+import { createWeb, webKey } from "./web.ts";
 import { createLock } from "./lock.ts";
 import { Events } from "discord.js";
 import { addSecret, log } from "./log.ts";
@@ -290,6 +291,22 @@ memberScheduler?.start();
 let recapActions: RecapActions | null = null;
 const recapScheduler = recapOn ? startRecaps() : null;
 
+// The wishlist web page: live search with pictures, behind a private link from ♥ Wishlist.
+const web =
+  config.WEB_URL && config.TOKEN_KEY
+    ? createWeb({
+        baseUrl: config.WEB_URL,
+        key: webKey(config.TOKEN_KEY),
+        catalog: () => catalog,
+        shopFor: (userId) => shopFor(userId, commandDeps),
+        todayFor: (shop) => (liveSnapshot(shop, commandDeps)?.offers ?? []).map((o) => o.name),
+        webDir: "web",
+        fontDir: process.env.FONT_DIR ?? "fonts",
+      })
+    : null;
+const webServer = web ? serveHttp(config.WEB_PORT, web.handle) : null;
+if (config.WEB_URL && !config.TOKEN_KEY) log.warn("WEB_URL is set but TOKEN_KEY isn't: the wishlist page is off");
+
 // /drip: the panel, and the menus under shop posts.
 const shopPoster = createChannelPoster(client, config.DISCORD_CHANNEL_ID);
 listenForPanel(client, {
@@ -300,6 +317,7 @@ listenForPanel(client, {
   riotNameOf,
   linkDead: (userId) => Boolean(state.accounts[userId]?.member?.linkDeadNotified),
   canFollow: Boolean(recapOn && config.HENRIK_API_KEY),
+  ...(web ? { wishlistLink: (userId: string) => web.linkFor(userId) } : {}),
   help: () => commandDeps.help?.() ?? { linking: false, recaps: false, shopChannelId: config.DISCORD_CHANNEL_ID, recapChannelId: config.DISCORD_CHANNEL_ID },
   announce: async (content, embeds) => void (await shopPoster.post({ content, embeds, allowedMentions: { parse: [] } })),
 });
@@ -490,6 +508,7 @@ function startRecaps() {
 
 log.info("running; press Ctrl+C to stop", {
   linking: memberDeps ? "on" : "off (no TOKEN_KEY)",
+  web: web ? `on (port ${config.WEB_PORT})` : "off",
   members: members(state.accounts).length,
   recaps: recapOn ? `on (${active(state.recap.roster).length} on the roster)` : "off",
   coach: recapOn && config.GEMINI_API_KEY ? `on (${config.GEMINI_MODEL ?? DEFAULT_GEMINI_MODELS.join(" > ")})` : "off",
@@ -506,6 +525,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     scheduler.stop();
     memberScheduler?.stop();
     recapScheduler?.stop();
+    webServer?.stop();
     void drain(25_000)
       .then((finished) => {
         if (!finished) log.warn("shutting down with commands still unanswered", { commandsInFlight: inFlight() });

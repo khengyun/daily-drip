@@ -1,4 +1,6 @@
-# One container, outbound connections only: no ports, no inbound network.
+# One container, outbound connections only: no ports. With WEB_URL set, the wishlist page listens on
+# port 8080 inside it; reach it from a proxy on the same Docker network (a compose.override.yaml next to
+# this file can add that network), never through a published port.
 #
 #   .env              next to this file, mode 600: the DISCORD_ values (see .env.example)
 #   config/           next to this file, mode 700: riot-cookie (mode 600, one line)
@@ -33,6 +35,7 @@ services:
       RECAP_QUEUES: ${RECAP_QUEUES:-}
       RECAP_VERDICT: ${RECAP_VERDICT:-}
       VERDICT_LANGUAGE: ${VERDICT_LANGUAGE:-}
+      WEB_URL: ${WEB_URL:-}
       TZ: ${TZ:-UTC}
     volumes:
       - daily-drip-data:/app/data

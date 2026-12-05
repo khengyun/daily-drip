@@ -1,0 +1,59 @@
+import { expect, test } from "bun:test";
+import { createWeb, LINK_TTL_MS, makeToken, readToken, SESSION_TTL_MS, webKey, webSkins } from "../src/web.ts";
+
+const KEY = webKey(Buffer.alloc(32, 7).toString("base64"));
+const USER = "123456789012345678";
+const skin = (name: string, weapon: string, line: string, tier: string, level = 1) => ({ name, weapon, icon: `https://media.valorant-api.com/weaponskinlevels/${"a".repeat(8)}-0000-0000-0000-${"b".repeat(12)}/displayicon.png`, tier, collection: line, video: null, level, levelItem: null, levelVideo: null });
+const catalog = {
+  skins: { a: skin("Reaver Vandal", "Vandal", "Reaver", "p"), b: skin("Reaver Vandal", "Vandal", "Reaver", "p", 2), c: skin("Prime Classic", "Classic", "Prime", "p") },
+  tiers: { p: { name: "Premium", color: "d1548d" } },
+} as never;
+
+function setup(now = 1_800_000_000_000) {
+  let wishlist: string[] = [];
+  const shop = { currentSnapshot: () => null, runShop: async () => { throw new Error("no"); }, getWishlist: () => wishlist, setWishlist: async (e: string[]) => void (wishlist = e) };
+  const web = createWeb({ baseUrl: "https://drip.example.com", key: KEY, catalog: () => catalog, shopFor: (id) => (id === USER ? shop : null), todayFor: () => ["Prime Classic"], webDir: "web", fontDir: "fonts", now: () => now });
+  const call = (path: string, init: RequestInit = {}) => web.handle(new Request(`https://drip.example.com${path}`, init));
+  return { web, call, wishlist: () => wishlist };
+}
+
+test("tokens: signed, kind-bound, expiring; a changed byte fails", () => {
+  const t = makeToken(KEY, "s", USER, 2_000_000_000_000);
+  expect(readToken(KEY, "s", t, 1_900_000_000_000)?.userId).toBe(USER);
+  expect(readToken(KEY, "l", t, 1_900_000_000_000)).toBeNull();
+  expect(readToken(KEY, "s", t, 2_000_000_000_001)).toBeNull();
+  const forged = t.replace(USER, "123456789012345679");
+  expect(readToken(KEY, "s", forged, 1_900_000_000_000)).toBeNull();
+  expect(readToken(webKey(Buffer.alloc(32, 8).toString("base64")), "s", t, 1_900_000_000_000)).toBeNull();
+});
+
+test("a link is traded once for a session; the session works the API; the link after # is the only way in", async () => {
+  const x = setup();
+  const link = decodeURIComponent(new URL(x.web.linkFor(USER)).hash.slice(1));
+  expect((await x.call("/api/wishlist")).status).toBe(401);
+  const first = await x.call("/api/session", { method: "POST", body: JSON.stringify({ link }) });
+  const { session } = (await first.json()) as { session: string };
+  expect(readToken(KEY, "s", session, 1_800_000_000_000)?.expires).toBe(1_800_000_000_000 + SESSION_TTL_MS);
+  expect((await x.call("/api/session", { method: "POST", body: JSON.stringify({ link }) })).status).toBe(401);
+  const auth = { authorization: `Bearer ${session}` };
+  const add = await x.call("/api/wishlist", { method: "POST", headers: auth, body: JSON.stringify({ add: "Reaver Vandal" }) });
+  expect(((await add.json()) as { entries: string[]; today: string[] })).toMatchObject({ entries: ["Reaver Vandal"], today: ["Prime Classic"] });
+  expect(x.wishlist()).toEqual(["Reaver Vandal"]);
+  const skins = (await (await x.call("/api/skins", { headers: auth })).json()) as { n: string; l: string; r: string }[];
+  expect(skins.map((s) => `${s.n}|${s.l}|${s.r}`)).toEqual(["Prime Classic|Prime|Premium", "Reaver Vandal|Reaver|Premium"]);
+  const page = await x.call("/");
+  expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+});
+
+test("an expired link is refused; someone who isn't linked gets the not-linked answer", async () => {
+  const x = setup();
+  const late = setup(1_800_000_000_000 + LINK_TTL_MS + 1);
+  const link = decodeURIComponent(new URL(x.web.linkFor(USER)).hash.slice(1));
+  expect((await late.call("/api/session", { method: "POST", body: JSON.stringify({ link }) })).status).toBe(401);
+  const stranger = makeToken(KEY, "s", "999999999999999999", 1_900_000_000_000);
+  expect((await x.call("/api/wishlist", { headers: { authorization: `Bearer ${stranger}` } })).status).toBe(403);
+});
+
+test("web skins: one per name (the level the shop sells), with line, rarity and picture", () => {
+  expect(webSkins(catalog).map((s) => [s.n, s.w, s.i?.startsWith("https://media.valorant-api.com/")])).toEqual([["Prime Classic", "Classic", true], ["Reaver Vandal", "Vandal", true]]);
+});

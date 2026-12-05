@@ -10,6 +10,8 @@ RUN bun install --frozen-lockfile --production
 COPY src ./src
 # Fonts for the recap card (SIL Open Font License; the licenses are in the folder).
 COPY fonts ./fonts
+# The wishlist web page (src/web.ts serves it when WEB_URL is set).
+COPY web ./web
 
 # A new named volume copies the ownership of the image directory it is mounted
 # over, so /app/data must belong to the bun user (uid 1000) before the first start.

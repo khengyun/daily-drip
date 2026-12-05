@@ -59,3 +59,9 @@ export function createHttp(fetchFn: FetchFn = fetch): Http {
     },
   };
 }
+
+/** Serves `handler` on all interfaces (inside the container; compose publishes no port). */
+export function serveHttp(port: number, handler: (req: Request) => Promise<Response>): { stop(): void } {
+  const server = Bun.serve({ port, hostname: "0.0.0.0", fetch: handler, maxRequestBodySize: 64 * 1024 });
+  return { stop: () => void server.stop() };
+}

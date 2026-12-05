@@ -929,9 +929,11 @@ export function wishlistGroups(entries: string[], catalog: Catalog | null, today
       if (seen.has(s.name)) return;
       seen.add(s.name);
       const tier = s.tier ? catalog?.tiers[s.tier] : undefined;
+      // Skin line + rarity: a line's knife is often rarer than its guns.
       const line = s.collection ?? s.name;
-      const group = byLine.get(line) ?? { line, rarity: tier?.name ?? null, color: tier?.color ?? null, tiles: [], more: 0 };
-      byLine.set(line, group);
+      const key = `${line}|${tier?.name ?? ""}`;
+      const group = byLine.get(key) ?? { line, rarity: tier?.name ?? null, color: tier?.color ?? null, tiles: [], more: 0 };
+      byLine.set(key, group);
       if (i < TILES_PER_ENTRY && shown < MAX_TILES) {
         group.tiles.push({ name: s.name, weapon: s.weapon, icon: s.icon, inShop: inShop.has(s.name.toLowerCase()) });
         shown++;
