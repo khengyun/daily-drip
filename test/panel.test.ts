@@ -212,3 +212,25 @@ test("the add form: several matches offer a pick (one skin, or all of them); one
   await x.panel.onInteraction(one.i);
   expect(x.friendShop.wishlist).toEqual(["Reaver Knife", "reaver", "Prime Vandal"]);
 }, 60_000);
+
+test("the skin picker: a gun, then its skins a page at a time, with line and rarity; picking adds it", async () => {
+  const { pickerRows, browseSkins } = await import("../src/panel.ts");
+  const skin = (name: string, weapon: string, line: string) => ({ name, weapon, icon: null, tier: "t", collection: line, video: null, level: 1, levelItem: null, levelVideo: null });
+  const catalog = { skins: Object.fromEntries([...Array.from({ length: 30 }, (_, n) => [`v${n}`, skin(`Vandal ${String(n).padStart(2, "0")}`, "Vandal", "Line")]), ["k", skin("Reaver Knife", "Melee", "Reaver")]]), tiers: { t: { name: "Premium", color: "fff" } } } as never;
+  const skins = browseSkins(catalog);
+  const json = (rows: ReturnType<typeof pickerRows>) => rows.map((r) => r.toJSON());
+  const start = json(pickerRows(skins, null, 0));
+  expect((start[0]!.components[0] as { options: { value: string }[] }).options.map((o) => o.value)).toEqual(["Melee", "Vandal"]);
+  const page2 = json(pickerRows(skins, "Vandal", 1));
+  const menu = page2[1]!.components[0] as { custom_id: string; options: { label: string; description: string }[] };
+  expect(menu.custom_id).toBe("drip:wl:skin|1|Vandal");
+  expect(menu.options.map((o) => o.label)).toEqual(["Vandal 25", "Vandal 26", "Vandal 27", "Vandal 28", "Vandal 29"]);
+  expect(menu.options[0]!.description).toBe("Line · Premium");
+  const nav = page2[2]!.components as { custom_id: string; disabled?: boolean }[];
+  expect(nav.map((b) => [b.custom_id, Boolean(b.disabled)])).toEqual([["drip:wl:pg|0|Vandal", false], ["drip:wl:pg|2|Vandal", true], ["drip:wl:search", false], ["drip:wl:back", false]]);
+
+  const x = setup();
+  const pick = fake("string", FRIEND, "drip:wl:skin|0|Melee", { values: ["Reaver Knife"] });
+  await x.panel.onInteraction(pick.i);
+  expect(x.friendShop.wishlist).toEqual(["Reaver Knife"]);
+}, 60_000);

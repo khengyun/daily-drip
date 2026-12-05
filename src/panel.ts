@@ -37,6 +37,7 @@ import { type CommandDeps, handleLinkCommand, handleShopCommand, handleUnlinkCom
 import { helpEmbed, type HelpInfo, nextReset } from "./help.ts";
 import { track } from "./inflight.ts";
 import { log } from "./log.ts";
+import type { Catalog } from "./catalog.ts";
 import { SHOP_PREVIEW_MENU, SHOP_WISH_MENU, shopMessage } from "./notify/discord.ts";
 import { renderLegendCard, renderWishlistCard } from "./notify/recapCard.ts";
 import { LEGEND_BUTTON } from "./notify/recapMessage.ts";
@@ -71,6 +72,9 @@ const ID = {
   wlClear: "drip:wl:clear",
   wlModal: "drip:wl:modal",
   wlPick: "drip:wl:pick",
+  wlGun: "drip:wl:gun",
+  wlSearch: "drip:wl:search",
+  wlBack: "drip:wl:back",
   pvModal: "drip:pv:modal",
   followModal: "drip:follow:modal",
 } as const;
@@ -227,6 +231,68 @@ export function wishlistView(entries: string[], offers: Parameters<typeof listTe
   return { content: [notice ? `✓ ${notice}` : null, listText(entries, offers)].filter(Boolean).join("\n\n"), components: rows, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } };
 }
 
+// ---------- the skin picker: a gun, then its skins, a page at a time ----------
+
+/** A store skin with what the picker shows beside it. */
+export interface BrowseSkin {
+  name: string;
+  weapon: string;
+  line: string | null;
+  rarity: string | null;
+}
+
+const PAGE = 25;
+const SKIN_MENU = "drip:wl:skin|";
+const PAGE_BUTTON = "drip:wl:pg|";
+
+/** Every store skin with its line and rarity, from the catalog (the base level the shop sells). */
+export function browseSkins(catalog: Catalog | null): BrowseSkin[] {
+  const out = new Map<string, BrowseSkin>();
+  for (const s of Object.values(catalog?.skins ?? {})) {
+    if (s.level !== 1 || !s.tier || out.has(s.name)) continue;
+    out.set(s.name, { name: s.name, weapon: s.weapon, line: s.collection, rarity: catalog?.tiers[s.tier]?.name ?? null });
+  }
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The picker's rows: the gun menu; with a gun chosen, its skins (one page) and the page, search and close buttons. */
+export function pickerRows(skins: BrowseSkin[], weapon: string | null, page: number): Row[] {
+  const guns = [...new Set(skins.map((s) => s.weapon))].sort((a, b) => a.localeCompare(b)).slice(0, 25);
+  const rows: Row[] = [
+    row(
+      new StringSelectMenuBuilder()
+        .setCustomId(ID.wlGun)
+        .setPlaceholder(weapon ?? S().wishGunMenu)
+        .addOptions(guns.map((g) => ({ label: g, value: g, default: g === weapon }))),
+    ),
+  ];
+  const nav: MessageActionRowComponentBuilder[] = [];
+  if (weapon) {
+    const list = skins.filter((s) => s.weapon === weapon);
+    const pages = Math.max(1, Math.ceil(list.length / PAGE));
+    const p = Math.min(Math.max(0, page), pages - 1);
+    rows.push(
+      row(
+        new StringSelectMenuBuilder()
+          .setCustomId(`${SKIN_MENU}${p}|${weapon}`.slice(0, 100))
+          .setPlaceholder(fill(S().wishSkinMenu, { weapon, page: p + 1, pages }).slice(0, 150))
+          .addOptions(
+            list.slice(p * PAGE, p * PAGE + PAGE).map((s) => ({
+              label: s.name.slice(0, 100),
+              value: s.name.slice(0, 100),
+              ...(s.line || s.rarity ? { description: [s.line, s.rarity].filter(Boolean).join(" · ").slice(0, 100) } : {}),
+            })),
+          ),
+      ),
+    );
+    nav.push(button(`${PAGE_BUTTON}${p - 1}|${weapon}`.slice(0, 100), S().btnPrev, ButtonStyle.Secondary, p === 0));
+    nav.push(button(`${PAGE_BUTTON}${p + 1}|${weapon}`.slice(0, 100), S().btnNext, ButtonStyle.Secondary, p >= pages - 1));
+  }
+  nav.push(button(ID.wlSearch, S().btnSearch), button(ID.wlBack, S().btnClose));
+  rows.push(row(...nav));
+  return rows;
+}
+
 function textModal(id: string, title: string, fields: { id: string; label: string; description: string; placeholder: string; required: boolean; max: number }[]): ModalBuilder {
   return new ModalBuilder()
     .setCustomId(id)
@@ -302,6 +368,12 @@ export function createPanel(deps: PanelDeps) {
       return;
     }
 
+    if (i.isButton() && i.customId.startsWith(PAGE_BUTTON)) {
+      const [page = "0", ...rest] = i.customId.slice(PAGE_BUTTON.length).split("|");
+      await i.update({ components: pickerRows(browseSkins(deps.commands.catalog?.() ?? null), rest.join("|"), Number(page)) });
+      return;
+    }
+
     if (i.isButton() && i.customId.startsWith("drip:")) {
       const userId = i.user.id;
       switch (i.customId) {
@@ -363,12 +435,21 @@ export function createPanel(deps: PanelDeps) {
           await i.showModal(textModal(ID.followModal, S().followTitle, [{ id: "riot_id", label: S().riotIdLabel, description: S().riotIdHint, placeholder: "Name#TAG", required: true, max: 40 }]));
           return;
         case ID.wlAdd:
+          // The picker replaces the buttons in place; the list and its picture stay above it.
+          await i.update({ components: pickerRows(browseSkins(deps.commands.catalog?.() ?? null), null, 0) });
+          return;
+        case ID.wlSearch:
           await i.showModal(
             textModal(ID.wlModal, S().wishlistTitle, [
               { id: "skin", label: S().wishSkinLabel, description: S().wishSkinHint, placeholder: S().wishPlaceholder, required: true, max: 60 },
             ]),
           );
           return;
+        case ID.wlBack: {
+          const v = myWishlist(userId);
+          await i.update({ components: v?.components ?? [] });
+          return;
+        }
         case ID.wlClear: {
           const shop = shopFor(userId, deps.commands);
           if (!shop) return void (await i.reply({ content: refusal(deps.commands), flags: MessageFlags.Ephemeral }));
@@ -438,8 +519,12 @@ export function createPanel(deps: PanelDeps) {
         await i.editReply(await withWishlistCard(i.user.id, v));
         return;
       }
-      // A pick after the add form matched several skins: one of them, or all of them (the typed text).
-      if (i.customId === ID.wlPick) {
+      if (i.customId === ID.wlGun) {
+        await i.update({ components: pickerRows(browseSkins(deps.commands.catalog?.() ?? null), i.values[0] ?? null, 0) });
+        return;
+      }
+      // A pick after the add form matched several skins (one of them, or all of them), or from the picker.
+      if (i.customId === ID.wlPick || i.customId.startsWith(SKIN_MENU)) {
         const shop = shopFor(i.user.id, deps.commands);
         if (!shop) return void (await i.reply({ content: refusal(deps.commands), flags: MessageFlags.Ephemeral }));
         const value = i.values[0] ?? "";

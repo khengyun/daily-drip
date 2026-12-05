@@ -196,6 +196,13 @@ export const DEFAULT_STRINGS = {
   wishPickAll: "Every skin with \"{text}\" ({n})",
   wishPickPrompt: "**{n}** skins match \"{text}\": pick one below, or all of them.",
 
+  wishGunMenu: "Pick a gun…",
+  wishSkinMenu: "{weapon}: pick a skin ({page}/{pages})…",
+  btnPrev: "◀ Previous",
+  btnNext: "Next ▶",
+  btnSearch: "🔎 Search by name",
+  btnClose: "Close",
+
   // ---------- How it works ----------
   helpPanelName: "`/drip` · your panel",
   helpPanelIntro: "Everything about you, in one private panel with buttons:",
