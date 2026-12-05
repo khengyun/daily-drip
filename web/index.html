@@ -382,6 +382,12 @@ html.staged { overflow: hidden; }
 }
 @media (prefers-reduced-motion: reduce) { html { transition: none; } }
 
+/* Light mode (set by the page when frames drop): still lights, no pointer effects or cascades. */
+html.lite { transition: none; }
+html.lite .halo i, html.lite .tile, html.lite .slot, html.lite .set, html.lite .person, html.lite .night { animation: none; }
+html.lite .tile, html.lite .slot:not(.hit):not(.empty) { background-image: none; }
+html.lite .slot.hit, html.lite .today .tile.hit { translate: none; }
+
 /* The flight from a result into its slot. */
 .flight { position: fixed; z-index: var(--z-flight); pointer-events: none; object-fit: contain; filter: drop-shadow(0 18px 18px #08080dcc); }
 

@@ -394,6 +394,7 @@ let hovered = null;
 function pointerMotion() {
   let last = null;
   addEventListener("pointermove", (e) => {
+    if (document.documentElement.classList.contains("lite")) return;
     const el = e.target.closest?.(".tile, .slot");
     if (last && last !== el) last.style.removeProperty("--lx"), last.style.removeProperty("--ly");
     last = el;
@@ -680,6 +681,31 @@ async function openStage(name, fromImg) {
   $(".x", el).focus({ preventScroll: true });
 }
 
+// ---------- light mode: protect weak GPUs ----------
+// The page watches its own frames for a few seconds; if they drop (a long median, or many frames
+// over 33ms), it turns off the ambient motion and remembers that on this device.
+const LITE = "daily-drip.lite";
+function watchFrames() {
+  if (localStorage.getItem(LITE) === "1") return void document.documentElement.classList.add("lite");
+  const times = [];
+  let last = performance.now();
+  const until = last + 4000;
+  const tick = (now) => {
+    times.push(now - last);
+    last = now;
+    if (now < until) return void requestAnimationFrame(tick);
+    if (document.hidden || times.length < 30) return;
+    const sorted = [...times].sort((x, y) => x - y);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    const slow = times.filter((t) => t > 33).length / times.length;
+    if (median > 22 || slow > 0.2) {
+      localStorage.setItem(LITE, "1");
+      document.documentElement.classList.add("lite");
+    }
+  };
+  requestAnimationFrame(tick);
+}
+
 function shell() {
   app.className = "page";
   app.innerHTML = `
@@ -744,6 +770,7 @@ function shell() {
     const existing = state.entries.find((x) => fold(x) === fold(name));
     void change(existing ? { remove: existing } : { add: name }, el.closest(".tile") ?? el);
   });
+  watchFrames();
   pointerMotion();
   render();
   go(location.hash.replace(/^#\/?/, ""));
