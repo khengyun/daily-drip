@@ -88,4 +88,8 @@ test("a picture's palette: its strongest saturated hues, strongest first; grey a
     px.set([r, g, b, a], i * 4);
   }
   expect(paletteFrom(px)).toEqual(["e628c8", "28c8d2"]);
+  // A silver skin has no saturated hue: it gets its own average, not nothing.
+  const silver = new Uint8Array(4 * 10).fill(0);
+  for (let i = 0; i < 10; i++) silver.set([200, 204, 212, 255], i * 4);
+  expect(paletteFrom(silver)).toEqual(["c8ccd4"]);
 });

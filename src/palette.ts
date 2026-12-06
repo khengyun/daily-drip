@@ -6,12 +6,16 @@ import { readFile, writeFile } from "node:fs/promises";
 import { log } from "./log.ts";
 import { pixelsOf } from "./notify/recapCard.ts";
 
-/** Up to three colours ("rrggbb"), strongest first: saturated, opaque, not near-black hues, by 30° bins. Pure. */
+/** Up to three colours ("rrggbb"), strongest first: saturated, opaque, not near-black hues, by 30° bins.
+ * A picture with no real colour (silver, white, black skins) gets its own average instead, so it still
+ * has a light of its own. Pure. */
 export function paletteFrom(px: Uint8Array): string[] {
   const bins = Array.from({ length: 12 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+  let n = 0, sr = 0, sg = 0, sb = 0;
   for (let i = 0; i + 3 < px.length; i += 4) {
     const r = px[i] as number, g = px[i + 1] as number, b = px[i + 2] as number, a = px[i + 3] as number;
     if (a < 160) continue;
+    n++; sr += r; sg += g; sb += b;
     const max = Math.max(r, g, b), min = Math.min(r, g, b);
     const sat = max ? (max - min) / max : 0;
     if (sat < 0.25 || max < 50) continue;
@@ -21,12 +25,13 @@ export function paletteFrom(px: Uint8Array): string[] {
     const w = sat * sat * (max / 255);
     bin.w += w; bin.r += r * w; bin.g += g * w; bin.b += b * w;
   }
-  const hex = (n: number) => Math.round(n).toString(16).padStart(2, "0");
-  return bins
+  const hex = (v: number) => Math.round(v).toString(16).padStart(2, "0");
+  const strong = bins
     .filter((x) => x.w > 0.4)
     .sort((x, y) => y.w - x.w)
     .slice(0, 3)
     .map((x) => `${hex(x.r / x.w)}${hex(x.g / x.w)}${hex(x.b / x.w)}`);
+  return strong.length || !n ? strong : [`${hex(sr / n)}${hex(sg / n)}${hex(sb / n)}`];
 }
 
 export interface Palettes {
@@ -50,7 +55,8 @@ export function createPalettes(file: string, fetchFn: typeof fetch = fetch): Pal
     fill(urls) {
       running ??= (async () => {
         await loaded;
-        const todo = [...new Set(urls)].filter((u) => !known[u]);
+        // Unknown pictures, and any that came out empty before pictures without colour got their average.
+        const todo = [...new Set(urls)].filter((u) => !known[u]?.length);
         if (!todo.length) return;
         log.info("working out skin colours", { pictures: todo.length });
         let done = 0;

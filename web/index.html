@@ -305,7 +305,8 @@ html.lite .tile, html.lite .slot:not(.hit):not(.empty) { background-image: var(-
 .slot.hit, .today .tile.hit { translate: var(--lx, 0) var(--ly, 0); transition: translate var(--dur-slide) var(--ease-spring), box-shadow var(--dur-hover) var(--ease-out-expo); }
 /* One hover pill glides between the items of a group (tabs, choices, players). */
 .tabs, .seg, .who { position: relative; isolation: isolate; }
-.pill { position: absolute; left: 0; top: 0; z-index: -1; width: 1px; height: 100%; background: var(--surface); transform-origin: left center; transform: translateX(var(--px, 0)) scaleX(var(--pw, 0)); opacity: var(--po, 0); transition: transform var(--dur-slide) var(--ease-out-expo), opacity var(--dur-hover) var(--ease-out-expo); pointer-events: none; }
+.pill { position: absolute; left: 0; top: 0; z-index: -1; width: 1px; height: 100%; background: var(--surface); transform-origin: left center; transform: translateX(var(--px, 0)) scaleX(var(--pw, 0)); opacity: var(--po, 0); /* Brief, as hover feedback should be: it reaches the hovered item in 180ms with a short tail. */
+  transition: transform 180ms cubic-bezier(.25, 1, .5, 1), opacity var(--dur-hover) var(--ease-out-expo); pointer-events: none; }
 .pill.place { transition: opacity var(--dur-hover) var(--ease-out-expo); }
 .who .pill { height: 36px; }
 .tabs button:hover:not([aria-current="true"]), .seg button:hover:not([aria-checked="true"]), .who button:hover:not([aria-current="true"]) { background: none; }

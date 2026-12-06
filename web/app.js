@@ -589,7 +589,8 @@ async function lightsOf(url) {
       bin.w += w; bin.r += r * w; bin.g += gg * w; bin.b += b * w;
     }
     const top = bins.filter((b) => b.w > 0.5).sort((a, b) => b.w - a.w).slice(0, 3).map((b) => `rgb(${Math.round(b.r / b.w)} ${Math.round(b.g / b.w)} ${Math.round(b.b / b.w)})`);
-    return top.length ? top : null;
+    // No real colour (a silver or white skin): a neutral silver light, never the previous skin's.
+    return top.length ? top : ["rgb(200 206 222)", "rgb(166 173 200)", "rgb(127 132 156)"];
   })().catch(() => null);
   lightCache.set(url, job);
   return job;
