@@ -78,6 +78,7 @@ const PAGE_STRINGS = [
   "actTitle", "actSearch", "actNoMatch", "actWatch", "actWatchCount", "actFull", "actLoading", "actOutside", "actExpired",
   "actFailed", "actResults", "actMoreResults", "actToday", "actNoToday", "actReset", "actSuggest", "actRarest", "actRemove", "wishInShop", "actAdded",
   "actRemoved", "actNotLinked", "actRecapsOff",
+  "actResetting",
   "stagePlay", "stageSize", "stageSound", "stageMute",
   "stageAdd", "stageOn", "stageInShops", "stageYou", "stageOwned", "stageLevels", "stageLevel", "stageBase", "stageNoVideo", "stageClose",
   "navWishlist", "navCollection", "navShops", "navStats", "navSettings", "colTitle", "colOwned", "colNone", "colOwnedMark", "shopsTitle", "shopsNone", "shopsYou", "nightTitle", "nightLeft", "statsTitle", "statsNone", "statsEveryone", "statsMatches", "statsWin", "statsAcs", "statsKd", "statsHs", "statsAcsChart", "statsAgents", "statsMaps", "setTitle", "setRecaps", "setRecapsHint", "setOn", "setOff", "setTrigger", "setPresence", "setPoll", "setLeave", "setNotOnRoster", "setJoin", "setDead", "setLinked",

@@ -392,17 +392,90 @@ async function setting(action) {
 }
 
 // The daily shop resets at 00:00 UTC: a bar that empties toward it.
+let resetTimer = 0;
 function tickReset() {
+  clearTimeout(resetTimer);
   const now = Date.now();
   const next = Math.ceil(now / DAY) * DAY;
   const left = next - now;
   const h = Math.floor(left / 3_600_000);
   const m = Math.floor((left % 3_600_000) / 60_000);
+  const sec = Math.ceil(left / 1000);
   const el = $(".reset");
   if (!el) return;
-  $(".reset .lbl").textContent = T.actReset;
-  $(".reset .time").textContent = `${h}:${two(m)}`;
+  const final = left <= 60_000;
+  el.classList.toggle("final", final);
+  $(".reset .lbl").textContent = resetting ? T.actResetting : T.actReset;
+  $(".reset .time").textContent = resetting ? "0:00" : final ? `0:${two(sec % 60)}` : `${h}:${two(m)}`;
   el.style.setProperty("--left", (left / DAY).toFixed(4));
+  // A second at a time in the last minute; the reset itself starts the ritual.
+  resetTimer = setTimeout(() => (left <= 1000 && !resetting ? void awaitNewShop() : tickReset()), final ? Math.min(1000, left) : 30_000);
+}
+
+// ---------- the reset ritual ----------
+// At 00:00 UTC the old offers dim and the page waits for the bot's new shop; when it arrives (or on the
+// first visit after a reset), today's offers are dealt in one by one on a snappy spring, and a wishlist
+// hit ignites: a pulse, then its colour washes the room from where it landed.
+const SEEN = "daily-drip.seen-shop";
+let resetting = false;
+async function awaitNewShop() {
+  resetting = true;
+  const old = state.expiresAt;
+  $("#today")?.classList.add("dim");
+  tickReset();
+  const until = Date.now() + 15 * 60_000;
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 4000));
+    try {
+      const { body } = await api("/api/wishlist");
+      if (body.expiresAt && body.expiresAt !== old) {
+        state = body;
+        resetting = false;
+        $("#today")?.classList.remove("dim");
+        render();
+        return ritual();
+      }
+    } catch {}
+  }
+  resetting = false;
+  $("#today")?.classList.remove("dim");
+  tickReset();
+}
+function ritual() {
+  if (!state.expiresAt || !state.today.length) return;
+  localStorage.setItem(SEEN, state.expiresAt);
+  const tiles = [...document.querySelectorAll("#today .tile")];
+  const calm = reduced();
+  tiles.forEach((t) => { t.style.animation = "none"; t.style.opacity = "0"; });
+  $("#today")?.classList.remove("pre-deal");
+  tiles.forEach((t, i) => {
+    setTimeout(() => {
+      t.style.opacity = "";
+      if (calm) return void t.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 280, easing: "linear" });
+      // Dealt from above: drop, tilt, settle (Apple's snappy spring: 0.5s, bounce 0.15).
+      spring({ from: 0, to: 1, duration: 0.5, bounce: 0.15, onUpdate: (k) => {
+        t.style.transform = `translateY(${(1 - k) * -46}px) rotate(${(1 - k) * (i % 2 ? 7 : -7)}deg) scale(${0.92 + 0.08 * k})`;
+        t.style.opacity = String(Math.min(1, k * 1.6));
+      }, onDone: () => { t.style.transform = ""; t.style.opacity = ""; } });
+      if (t.classList.contains("hit")) setTimeout(() => ignite(t, true), calm ? 0 : 420);
+    }, i * 130);
+  });
+  setTimeout(() => {
+    for (const s of document.querySelectorAll(".slot.hit")) ignite(s, false);
+  }, tiles.length * 130 + 500);
+}
+let ignited = false;
+function ignite(el, wave) {
+  el.classList.remove("ignite");
+  void el.offsetWidth;
+  el.classList.add("ignite");
+  // One colour wave from the first hit that lands.
+  const img = $("img", el);
+  if (wave && !ignited && img) {
+    ignited = true;
+    const b = el.getBoundingClientRect();
+    void light(img.src, 1, { x: b.left + b.width / 2, y: b.top + b.height / 2 });
+  }
 }
 
 /** Pointer motion, delegated: the sheen follows the pointer, the warm core leans 3px toward it, and a pill glides under the hovered item of a group. */
@@ -1154,7 +1227,12 @@ function shell() {
   go(location.hash.replace(/^#\/?/, ""));
   addEventListener("hashchange", () => go(location.hash.replace(/^#\/?/, "")));
   tickReset();
-  setInterval(tickReset, 30_000);
+  // The ritual: on the first visit after a reset (or ?ritual, to see it again).
+  if (state.expiresAt && (localStorage.getItem(SEEN) !== state.expiresAt || new URLSearchParams(location.search).has("ritual"))) {
+    // Hidden from the first paint, so the offers never show and then vanish before they're dealt.
+    $("#today")?.classList.add("pre-deal");
+    setTimeout(ritual, 450);
+  }
   if (matchMedia("(hover: hover)").matches) input.focus();
 }
 

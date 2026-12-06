@@ -275,6 +275,7 @@ export const DEFAULT_STRINGS = {
   stageSize: "{mb} MB",
   stageSound: "Sound on",
   stageMute: "Sound off",
+  actResetting: "New shop arriving…",
   actAdded: "Added {entry}",
   actRemoved: "Removed {entry}",
   actNotLinked: "Link your Riot account in /drip first; then your wishlist works here.",
