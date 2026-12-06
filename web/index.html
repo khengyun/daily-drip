@@ -54,7 +54,7 @@ svg.i.s { width: 16px; height: 16px; stroke-width: 2; }
 @property --l2 { syntax: "<color>"; inherits: true; initial-value: #f5c2e7; }
 @property --l3 { syntax: "<color>"; inherits: true; initial-value: #cba6f7; }
 @property --lit { syntax: "<number>"; inherits: true; initial-value: 0; }
-html { --l1: #fab387; --l2: #f5c2e7; --l3: #cba6f7; --lit: 0; transition: --l1 1.1s var(--ease-out-expo), --l2 1.1s var(--ease-out-expo), --l3 1.1s var(--ease-out-expo), --lit 1.1s var(--ease-out-expo); }
+html { --l1: #fab387; --l2: #f5c2e7; --l3: #cba6f7; --lit: 0; transition: --l1 .35s var(--ease-out-expo), --l2 .35s var(--ease-out-expo), --l3 .35s var(--ease-out-expo), --lit .35s var(--ease-out-expo); }
 html.lit { --lit: .55; }
 html.lit.lit-strong { --lit: 1; }
 
@@ -334,6 +334,15 @@ html.lite .tile, html.lite .slot:not(.hit):not(.empty) { background-image: var(-
 /* ---------- the stage: one skin, lit by its own colours ---------- */
 html.staged { overflow: hidden; }
 .stage { position: fixed; inset: 0; z-index: var(--z-flight); touch-action: none; }
+/* The aura (kinda-frame's contours around the skin): drawn once, revealed outward from the gun. */
+@property --reveal { syntax: "<length-percentage>"; inherits: false; initial-value: 0%; }
+.stage .aura { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; --reveal: 0%;
+  -webkit-mask-image: radial-gradient(circle at var(--ax, 50%) var(--ay, 50%), #000 calc(var(--reveal) - 12%), transparent var(--reveal));
+          mask-image: radial-gradient(circle at var(--ax, 50%) var(--ay, 50%), #000 calc(var(--reveal) - 12%), transparent var(--reveal)); }
+.stage .aura.on { opacity: 1; --reveal: 160%; transition: --reveal 1.6s var(--ease-out-expo), opacity var(--dur-enter) var(--ease-out-expo); }
+html.staged-out .stage .aura { opacity: 0; transition: opacity var(--dur-exit) var(--ease-exit); }
+@media (prefers-reduced-motion: reduce) { .stage .aura.on { --reveal: 160%; transition: opacity var(--dur-enter) linear; } }
+
 /* The room dims and goes soft behind the stage; the art's light comes through it. */
 .stage .scrim { position: absolute; inset: 0; background: var(--ground-deep); opacity: 0; }
 .stage .scrim::after { content: ""; position: absolute; inset: 0; opacity: calc(var(--lit) * .55); background:
