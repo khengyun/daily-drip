@@ -816,7 +816,9 @@ async function openStage(name, fromImg) {
     const reel = $(".reel", el);
     // On a phone nothing heavy loads until asked: the preview shows its real download size first.
     const phone = matchMedia("(max-width: 700px), (pointer: coarse)").matches;
-    let optedIn = !phone, muted = true;
+    // Sound is a remembered choice (on this device), the same every time a stage opens.
+    const SOUND = "daily-drip.sound";
+    let optedIn = !phone, muted = localStorage.getItem(SOUND) !== "on";
     const mb = (bytes) => (bytes ? fill(T.stageSize, { mb: Math.max(1, Math.round(bytes / 1e6)) }) : "");
     const play = (url, bytes) => {
       reel.classList.toggle("none", !url);
@@ -838,10 +840,23 @@ async function openStage(name, fromImg) {
       void (warmed ? Promise.resolve() : opened).then(() => {
         if (!reel.isConnected) return;
         reel.prepend(v);
-        void v.play?.().then(shown).catch(() => {});
+        void v.play?.().then(shown).catch(() => {
+          // The browser refused sound (no interaction yet): play muted, say so, keep the remembered choice.
+          v.muted = true;
+          const snd = reel.querySelector(".snd");
+          if (snd) { snd.setAttribute("aria-pressed", "false"); snd.innerHTML = `${ICON.mute()}${roll(T.stageMute)}`; }
+          void v.play().then(shown).catch(() => {});
+        });
         if (!v.paused && v.readyState >= 3) shown();
       });
       const shown = () => v.isConnected && reel.classList.add("playing");
+      // The button always shows what the video is actually doing (a browser can refuse sound).
+      v.addEventListener("volumechange", () => {
+        const snd = reel.querySelector(".snd");
+        if (!snd) return;
+        snd.setAttribute("aria-pressed", String(!v.muted));
+        snd.innerHTML = `${v.muted ? ICON.mute() : ICON.sound()}${roll(v.muted ? T.stageMute : T.stageSound)}`;
+      });
       v.addEventListener("playing", shown);
       v.play?.().catch(() => { v.muted = true; muted = true; void v.play().catch(() => {}); });
     };
@@ -849,12 +864,12 @@ async function openStage(name, fromImg) {
       const tap = e.target.closest(".play");
       if (tap) {
         optedIn = true;
-        muted = false; // a tap is a gesture: start with sound
         return play(tap.dataset.url, null);
       }
       const snd = e.target.closest(".snd");
       if (snd) {
         muted = !muted;
+        localStorage.setItem(SOUND, muted ? "off" : "on");
         const v = $("video", reel);
         if (v) v.muted = muted;
         snd.setAttribute("aria-pressed", String(!muted));
