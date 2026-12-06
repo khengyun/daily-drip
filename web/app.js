@@ -659,10 +659,11 @@ function showAura(canvas, skin, heroRect) {
     // The field is laid out relative to the picture: scale it so its picture box sits on the hero.
     const { hero, W, H } = e.data;
     const k = heroRect.width / hero.w;
-    const stage = canvas.parentElement.getBoundingClientRect();
+    const layer = canvas.parentElement;
+    const stage = layer.getBoundingClientRect();
     Object.assign(canvas.style, {
-      left: `${heroRect.left - stage.left - hero.x * k}px`,
-      top: `${heroRect.top - stage.top + (heroRect.height - hero.h * k) / 2 - hero.y * k}px`,
+      left: `${heroRect.left - stage.left + layer.scrollLeft - hero.x * k}px`,
+      top: `${heroRect.top - stage.top + layer.scrollTop + (heroRect.height - hero.h * k) / 2 - hero.y * k}px`,
       width: `${W * k}px`,
       height: `${H * k}px`,
     });
@@ -722,8 +723,8 @@ async function openStage(name, fromImg) {
   el.setAttribute("aria-label", s.n);
   el.innerHTML = `
     <div class="scrim"></div>
-    <canvas class="aura" aria-hidden="true"></canvas>
     <div class="stage-in">
+      <canvas class="aura" aria-hidden="true"></canvas>
       ${showcase ? `<figure class="showcase"><div class="hero"><img class="hero-img" alt="" src="${esc(s.i ?? "")}"></div></figure>` : `<figure class="reel"><div class="reel-note overline">${esc(T.actLoading)}</div></figure>`}
       <div class="info">
         ${showcase ? "" : `<div class="hero"><img class="hero-img" alt="" src="${esc(s.i ?? "")}"></div>`}

@@ -41,6 +41,7 @@
 }
 * { box-sizing: border-box; }
 html { background: var(--ground-deep); scrollbar-gutter: stable; scrollbar-color: var(--line) var(--ground-deep); scrollbar-width: thin; }
+html, body { overflow-x: clip; }
 body { margin: 0; min-height: 100vh; color: var(--ink); font: 400 14px/24px Geist, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: hidden; font-variant-numeric: tabular-nums; }
 ::selection { background: var(--halo-3); color: var(--on-halo); }
 :focus { outline: none; }
@@ -254,8 +255,9 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 .who button { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border: 0; border-radius: 0; background: var(--ground); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-muted); font: 600 14px/1 Geist, sans-serif; cursor: pointer; }
 .who button[aria-current="true"] { background: var(--ink); color: var(--ground-deep); }
 .who i, .table i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; }
-.stats-grid { display: grid; grid-template-columns: 1fr; gap: var(--gap); }
-@container (min-width: 1100px) { .stats-grid { grid-template-columns: 3fr 2fr; } .stats-grid .chart { grid-column: 1 / -1; } }
+.stats-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
+.stats-grid > .panel { min-width: 0; overflow-x: auto; }
+@container (min-width: 1100px) { .stats-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } .stats-grid .chart { grid-column: 1 / -1; } }
 .chart { margin: 0; padding: 18px 18px 8px; }
 .chart svg { display: block; width: 100%; height: auto; margin-top: 10px; }
 .chart polyline { fill: none; stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
@@ -343,7 +345,7 @@ html.staged { overflow: hidden; }
 .stage { position: fixed; inset: 0; z-index: var(--z-flight); touch-action: none; }
 /* The aura (kinda-frame's contours around the skin): drawn once, revealed outward from the gun. */
 @property --reveal { syntax: "<length-percentage>"; inherits: false; initial-value: 0%; }
-.stage .aura { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; opacity: 0; --reveal: 0%;
+.stage .aura { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: -1; pointer-events: none; opacity: 0; --reveal: 0%;
   -webkit-mask-image: radial-gradient(circle at var(--ax, 50%) var(--ay, 50%), #000 calc(var(--reveal) - 12%), transparent var(--reveal));
           mask-image: radial-gradient(circle at var(--ax, 50%) var(--ay, 50%), #000 calc(var(--reveal) - 12%), transparent var(--reveal)); }
 .stage .aura.on { opacity: 1; --reveal: 90%; transition: --reveal .9s var(--ease-out-expo), opacity var(--dur-enter) var(--ease-out-expo); }
@@ -357,7 +359,7 @@ html.staged-out .stage .aura { opacity: 0; transition: opacity var(--dur-exit) v
   radial-gradient(40vmax 36vmax at 80% 20%, color-mix(in oklab, var(--l2) 55%, transparent), transparent 70%),
   radial-gradient(46vmax 40vmax at 60% 95%, color-mix(in oklab, var(--l3) 55%, transparent), transparent 70%); }
 /* Fixed geometry: both columns start at the same line, so every skin's stage has the same layout. */
-.stage-in { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(380px, 1fr); align-items: start; align-content: start; gap: clamp(24px, 3vw, 64px); padding: clamp(40px, 9vh, 120px) clamp(20px, 5vw, 120px) clamp(20px, 4vw, 80px); pointer-events: none; }
+.stage-in { position: absolute; inset: 0; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(380px, 1fr); align-items: start; align-content: start; gap: clamp(24px, 3vw, 64px); padding: clamp(40px, 9vh, 120px) clamp(20px, 5vw, 120px) clamp(20px, 4vw, 80px); pointer-events: none; }
 .stage-in > * { pointer-events: auto; }
 /* The render is 512px wide at most (valorant-api has nothing larger): shown at its own size, never stretched past 1.5x. */
 /* A fixed frame for the picture (its own aspect varies from 1.7:1 to 4.4:1): fitted inside, aligned
@@ -426,7 +428,8 @@ html.staged-out .stage .aura { opacity: 0; transition: opacity var(--dur-exit) v
   /* A phone sheet: it scrolls; the heart sits at the bottom, under the thumb. */
   .stage { touch-action: pan-y; }
   /* One scrolling column: picture, name, who has it, the preview, levels; the heart pinned at the bottom. */
-  .stage-in { display: flex; flex-direction: column; align-items: stretch; overflow: auto; overscroll-behavior: contain; padding: 72px 16px 0; gap: 16px; pointer-events: auto; }
+  .stage-in { display: flex; flex-direction: column; align-items: stretch; overflow-x: clip; overflow-y: auto; overscroll-behavior: contain; padding: 72px 16px 0; gap: 16px; pointer-events: auto; }
+  .title { min-height: 0; }
   .info { display: contents; }
   .info > .hero { order: 0; } .info > .meta { order: 1; } .info > .title { order: 2; } .info > .who-has { order: 3; }
   .stage-in > .reel { order: 4; flex: none; }
@@ -473,6 +476,24 @@ html.lite .slot.hit, html.lite .today .tile.hit { translate: none; }
   .head { position: sticky; top: 0; z-index: var(--z-sticky); }
 }
 @media (max-width: 600px) {
+  /* Tabs that fit five labels in 343px: plain text, smaller, no tracking. */
+  .tabs { margin: 0 14px 12px; }
+  .tabs button { flex: 1 1 auto; height: 40px; padding: 0 6px; font: 600 12px/16px Geist, sans-serif; letter-spacing: 0; text-transform: none; }
+  /* Settings: the label above, the choices full width below, wrapping when long. */
+  .row-set { flex-wrap: wrap; }
+  .row-set .seg { width: 100%; flex-wrap: wrap; }
+  .row-set .seg button { flex: 1 1 auto; height: auto; min-height: 40px; padding: 8px 12px; white-space: normal; }
+  h1 { font-size: 34px; }
+  .count b { font-size: 26px; }
+  .view-head h2 { font-size: 30px; }
+  /* Friends' shops and the night market: two skins a row, not four squeezed ones. */
+  .tiles.four, .night .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .person, .night, .set { padding: 14px; }
+  .table th, .table td { padding: 8px 10px; }
+  .fact { grid-template-columns: minmax(64px, 1fr) 1.4fr auto; gap: 8px; }
+  /* Levels: a clean two-column grid. */
+  .seg.lv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .seg.lv button { min-width: 0; box-shadow: inset 0 0 0 .5px var(--line-strong); }
   .page { padding: 10px; gap: 10px; }
   .head { padding: 14px; row-gap: 12px; }
   .logo { width: 44px; height: 44px; }
