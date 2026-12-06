@@ -517,8 +517,12 @@ function pointerMotion() {
       if (item && group.contains(item)) {
         const g = group.getBoundingClientRect();
         const r = item.getBoundingClientRect();
-        // Entering the group: the pill appears under the item in place; only moves between items glide.
-        const entering = pill.style.getPropertyValue("--po") !== "1";
+        // Entering the group, or leaving the current item: the pill appears in place, fully under the
+        // hovered item. Sliding out from under the current item's solid background always looked cut
+        // off, so the pill only glides between other items, where it is seen whole.
+        const isCurrent = (b) => b?.getAttribute("aria-current") === "true" || b?.getAttribute("aria-checked") === "true";
+        const entering = pill.style.getPropertyValue("--po") !== "1" || isCurrent(pill.from) || !pill.from?.isConnected;
+        pill.from = item;
         if (entering) pill.classList.add("place");
         pill.style.setProperty("--px", `${r.left - g.left}px`);
         pill.style.setProperty("--pw", String(r.width));
