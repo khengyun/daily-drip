@@ -525,7 +525,7 @@ function pointerMotion() {
         pill.from = item;
         if (entering) pill.classList.add("place");
         pill.style.setProperty("--px", `${r.left - g.left}px`);
-        pill.style.setProperty("--pw", String(r.width));
+        pill.style.setProperty("--pw", String(r.width / 100));
         pill.style.top = `${r.top - g.top}px`;
         if (entering) void pill.offsetWidth, pill.classList.remove("place");
         pill.style.setProperty("--po", "1");
