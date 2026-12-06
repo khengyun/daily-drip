@@ -354,17 +354,21 @@ html.staged-out .stage .aura { opacity: 0; transition: opacity var(--dur-exit) v
   radial-gradient(50vmax 40vmax at 28% 45%, color-mix(in oklab, var(--l1) 70%, transparent), transparent 70%),
   radial-gradient(40vmax 36vmax at 80% 20%, color-mix(in oklab, var(--l2) 55%, transparent), transparent 70%),
   radial-gradient(46vmax 40vmax at 60% 95%, color-mix(in oklab, var(--l3) 55%, transparent), transparent 70%); }
-.stage-in { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(380px, 1fr); align-items: center; gap: clamp(24px, 3vw, 64px); padding: clamp(20px, 4vw, 80px) clamp(20px, 5vw, 120px); pointer-events: none; }
+/* Fixed geometry: both columns start at the same line, so every skin's stage has the same layout. */
+.stage-in { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(380px, 1fr); align-items: start; align-content: start; gap: clamp(24px, 3vw, 64px); padding: clamp(40px, 9vh, 120px) clamp(20px, 5vw, 120px) clamp(20px, 4vw, 80px); pointer-events: none; }
 .stage-in > * { pointer-events: auto; }
 /* The render is 512px wide at most (valorant-api has nothing larger): shown at its own size, never stretched past 1.5x. */
-.hero { display: flex; justify-content: flex-start; }
-.hero-img { width: min(100%, 768px); max-width: calc(512px * 1.5); height: auto; object-fit: contain; transform-origin: center; will-change: transform; filter: drop-shadow(0 40px 50px #08080de6) drop-shadow(0 0 60px color-mix(in oklab, var(--l1) 35%, transparent)); }
+/* A fixed frame for the picture (its own aspect varies from 1.7:1 to 4.4:1): fitted inside, aligned
+   left with the text, so the name and everything below start at the same height for every skin. */
+.hero { display: block; width: 100%; max-width: 680px; height: clamp(150px, 22vh, 250px); }
+.hero-img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: left center; will-change: transform; filter: drop-shadow(0 40px 50px #08080de6) drop-shadow(0 0 60px color-mix(in oklab, var(--l1) 35%, transparent)); }
 /* Anchored at the top, so rows that load after opening only grow downward and never move the picture. */
-.info { display: flex; flex-direction: column; gap: 22px; max-width: 640px; align-self: start; margin-top: clamp(24px, 9vh, 120px); }
+.info { display: flex; flex-direction: column; gap: 22px; max-width: 680px; align-self: start; }
 .info > :not(.hero) { opacity: 0; will-change: transform, opacity; }
 .info .meta { display: flex; align-items: center; gap: 14px; }
 .info .meta .overline { color: var(--ink); }
-.title { margin: 0; font: 800 clamp(48px, 5vw, 96px)/.92 "Bricolage Grotesque", sans-serif; letter-spacing: -.04em; text-wrap: balance; text-shadow: 0 4px 40px #11111bcc; }
+/* Two lines reserved, so the actions below sit at the same height whether the name wraps or not. */
+.title { margin: 0; min-height: calc(2 * .92em); font: 800 clamp(48px, 5vw, 96px)/.92 "Bricolage Grotesque", sans-serif; letter-spacing: -.04em; text-wrap: balance; text-shadow: 0 4px 40px #11111bcc; }
 .acts { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 /* The one lamp in this view: the warm core, with its grain. */
 .want { position: relative; isolation: isolate; display: inline-flex; align-items: center; gap: 10px; height: 54px; padding: 0 26px; border: 0; border-radius: var(--r); color: var(--on-halo); font: 600 14px/1 Geist, sans-serif; cursor: pointer; box-shadow: var(--halo-glow); transition: box-shadow var(--dur-hover) var(--ease-out-expo), transform var(--dur-slide) var(--ease-spring); }

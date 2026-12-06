@@ -745,12 +745,18 @@ async function openStage(name, fromImg) {
   // picture is measured at rest (no hover lift or tilt), since that is where it will sit again.
   await (hero.decode?.().catch(() => null));
   // The hero's own resting box, measured fresh each time: the stage's column grows as levels load.
+  // The visible picture inside its fixed frame (contained, aligned left): what the zoom flies to and
+  // the aura rings. The frame scales about that picture's centre, so the flight lands on it exactly.
   const heroBox = () => {
     const t = hero.style.transform;
     hero.style.transform = "none";
-    const r = hero.getBoundingClientRect();
+    const box = hero.getBoundingClientRect();
     hero.style.transform = t;
-    return r;
+    const nw = hero.naturalWidth || box.width, nh = hero.naturalHeight || box.height;
+    const k = Math.min(box.width / nw, box.height / nh);
+    const w = nw * k, h = nh * k;
+    hero.style.transformOrigin = `${w / 2}px ${box.height / 2}px`;
+    return new DOMRect(box.left, box.top + (box.height - h) / 2, w, h);
   };
   const offset = (img) => {
     const dst = heroBox();
