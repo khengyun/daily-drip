@@ -410,6 +410,7 @@ let hovered = null;
 function pointerMotion() {
   let last = null;
   addEventListener("pointermove", (e) => {
+    pointer = { x: e.clientX, y: e.clientY };
     if (document.documentElement.classList.contains("lite")) return;
     const el = e.target.closest?.(".tile, .slot");
     if (last && last !== el) last.style.removeProperty("--lx"), last.style.removeProperty("--ly");
@@ -427,7 +428,9 @@ function pointerMotion() {
       hovered = el;
       clearTimeout(lightTimer);
       const img = el && $("img", el);
-      lightTimer = setTimeout(() => void light(img?.src ?? null), img ? 120 : 400);
+      const box = el?.getBoundingClientRect();
+      const from = box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : { ...pointer };
+      lightTimer = setTimeout(() => void light(img?.src ?? null, 1, from), img ? 120 : 400);
     }
     const item = e.target.closest?.(".tabs button, .seg button, .who button");
     for (const group of document.querySelectorAll(".tabs, .seg, .who")) {
@@ -519,18 +522,21 @@ async function lightsOf(url) {
   return job;
 }
 let lightTimer = 0;
-async function light(url, strength = 1) {
+let pointer = { x: innerWidth / 2, y: innerHeight / 2 };
+/** Light the room with a skin's colours (or clear it with no url): a wave of the new light spreads
+ * from `origin` (the card, the gun, or the pointer) across the screen and replaces the old one. */
+async function light(url, strength = 1, origin = pointer) {
   clearTimeout(lightTimer);
   const root = document.documentElement;
   if (!url) {
-    art.target = 0;
+    art.wave({ colors: null, level: 0 }, origin);
     return void root.classList.remove("lit", "lit-strong");
   }
   const colors = await lightsOf(url);
   if (!colors) return;
-  art.to = colors.slice(0, 3).map((c) => c.replace(/^rgb\(|\)$/g, ""));
-  while (art.to.length < 3) art.to.push(art.to[art.to.length - 1]);
-  art.target = strength > 1 ? 1 : 0.55;
+  const to = colors.slice(0, 3).map((c) => c.replace(/^rgb\(|\)$/g, ""));
+  while (to.length < 3) to.push(to[to.length - 1]);
+  art.wave({ colors: to, level: strength > 1 ? 1 : 0.55 }, origin);
   root.style.setProperty("--l1", colors[0]);
   root.style.setProperty("--l2", colors[1] ?? colors[0]);
   root.style.setProperty("--l3", colors[2] ?? colors[1] ?? colors[0]);
@@ -731,7 +737,8 @@ async function openStage(name, fromImg) {
   const scrim = $(".scrim", el);
   const info = $(".info", el);
   const reelEl = $(".reel", el);
-  void light(s.i, 2);
+  const gunBox = fromImg?.getBoundingClientRect();
+  void light(s.i, 2, gunBox?.width ? { x: gunBox.left + gunBox.width / 2, y: gunBox.top + gunBox.height / 2 } : pointer);
 
   // Where the art starts (its tile) and lands (the hero), as a transform on the hero. The tile's
   // picture is measured at rest (no hover lift or tilt), since that is where it will sit again.
@@ -953,7 +960,9 @@ const HALO = [
   ["148 226 213", 11, 86, 86, -26, -22, 1.2, 16.4],
 ];
 const ALPHA = [0.78, 0.7, 0.55, 0.65, 0.5];
-const art = { from: null, to: null, at: 0, level: 0, target: 0 };
+// The art's light: a frozen snapshot of what is showing (from), the new light (to), and a wave that
+// reveals the new over the old from an origin, with a soft edge, over about 0.7s.
+const art = { to: { colors: null, level: 0 }, t0: 0, origin: { x: 0, y: 0 }, active: false, wave: () => {} };
 function haloLoop() {
   const canvas = $(".halo-canvas");
   if (!canvas) return;
@@ -982,17 +991,64 @@ function haloLoop() {
       const k = (1 - Math.cos((2 * Math.PI * t) / (period * 2))) / 2; // alternate, ease-in-out
       blob((x + dx * k) * vw, (y + dy * k) * vh, r * vmax * (1 + (sc - 1) * k), rgb, ALPHA[i]);
     });
-    // The art's light, eased toward its target by time (mostly there in about 0.3s).
-    const dt = Math.min(0.2, (now - (art.at || now)) / 1000);
-    art.at = now;
-    art.level += (art.target - art.level) * (still() ? 1 : 1 - Math.exp(-dt / 0.12));
-    if (art.to && art.level > 0.01) {
-      const spots = [[30, 30, 42], [75, 25, 38], [55, 85, 46]];
-      art.to.forEach((rgb, i) => blob(spots[i][0] * vw, spots[i][1] * vh, spots[i][2] * vmax, rgb, 0.72 * art.level));
-    }
+    // The art's light: the frozen old light, then the new one revealed through a growing soft circle.
+    const spots = [[30, 30, 42], [75, 25, 38], [55, 85, 46]];
+    const paintLight = (c, light) => {
+      c.clearRect(0, 0, W, H);
+      if (!light.colors || light.level <= 0) return;
+      light.colors.forEach((rgb, i) => {
+        const x = spots[i][0] * vw, y = spots[i][1] * vh, r = spots[i][2] * vmax;
+        const grad = c.createRadialGradient(x, y, 0, x, y, r);
+        grad.addColorStop(0, `rgb(${rgb} / ${0.72 * light.level})`);
+        grad.addColorStop(1, `rgb(${rgb} / 0)`);
+        c.fillStyle = grad;
+        c.fillRect(x - r, y - r, r * 2, r * 2);
+      });
+    };
+    const k = art.active ? Math.min(1, (now - art.t0) / 700) : 1;
+    const e = 1 - (1 - k) ** 3; // ease-out
+    const ox = (art.origin.x / innerWidth) * W, oy = (art.origin.y / innerHeight) * H;
+    const far = Math.hypot(Math.max(ox, W - ox), Math.max(oy, H - oy));
+    const feather = far * 0.35;
+    const r = still() ? far + feather : e * (far + feather);
+    // New light into its own layer, masked to the wave's circle (opaque inside, soft edge).
+    paintLight(lightG, art.to);
+    lightG.globalCompositeOperation = "destination-in";
+    const mask = lightG.createRadialGradient(ox, oy, Math.max(0, r - feather), ox, oy, Math.max(1, r));
+    mask.addColorStop(0, "#000");
+    mask.addColorStop(1, "rgb(0 0 0 / 0)");
+    lightG.fillStyle = mask;
+    lightG.fillRect(0, 0, W, H);
+    lightG.globalCompositeOperation = "source-over";
+    // Old light outside the circle: the snapshot, with the circle cut out of it.
+    shownG.clearRect(0, 0, W, H);
+    shownG.drawImage(fromC, 0, 0);
+    shownG.globalCompositeOperation = "destination-out";
+    const hole = shownG.createRadialGradient(ox, oy, Math.max(0, r - feather), ox, oy, Math.max(1, r));
+    hole.addColorStop(0, "#000");
+    hole.addColorStop(1, "rgb(0 0 0 / 0)");
+    shownG.fillStyle = hole;
+    shownG.fillRect(0, 0, W, H);
+    shownG.globalCompositeOperation = "source-over";
+    shownG.drawImage(lightC, 0, 0);
+    g.drawImage(shownC, 0, 0);
+    if (k >= 1) art.active = false;
+  };
+  // Layers for the wave: the frozen old light, the new light, and what is showing now.
+  const layer = () => { const c = document.createElement("canvas"); c.width = canvas.width; c.height = canvas.height; return [c, c.getContext("2d")]; };
+  let [fromC, fromG] = layer(), [lightC, lightG] = layer(), [shownC, shownG] = layer();
+  addEventListener("resize", () => { [fromC, fromG] = layer(); [lightC, lightG] = layer(); [shownC, shownG] = layer(); });
+  art.wave = (to, origin) => {
+    // Freeze what is showing right now (mid-wave included), then reveal the new light over it.
+    fromG.clearRect(0, 0, fromC.width, fromC.height);
+    fromG.drawImage(shownC, 0, 0);
+    art.to = to;
+    art.origin = origin;
+    art.t0 = performance.now();
+    art.active = true;
   };
   const loop = (now) => {
-    const moving = Math.abs(art.target - art.level) > 0.01;
+    const moving = art.active;
     if (!document.hidden && now - lastDraw > (moving ? 33 : 66) && (!still() || moving || lastDraw === 0)) {
       lastDraw = now;
       draw(now);
