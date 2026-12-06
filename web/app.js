@@ -480,6 +480,7 @@ function ignite(el, wave) {
 
 /** Pointer motion, delegated: the sheen follows the pointer, the warm core leans 3px toward it, and a pill glides under the hovered item of a group. */
 let hovered = null;
+let warmTimer = 0;
 function pointerMotion() {
   let last = null;
   addEventListener("pointermove", (e) => {
@@ -504,6 +505,10 @@ function pointerMotion() {
       const box = el?.getBoundingClientRect();
       const from = box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : { ...pointer };
       lightTimer = setTimeout(() => void light(img?.src ?? null, 1, from), img ? 120 : 400);
+      // Lingering on a card warms its stage: details, the video's first seconds, the aura.
+      clearTimeout(warmTimer);
+      const name = el?.querySelector("[data-open]")?.dataset.open ?? el?.dataset.open;
+      if (name) warmTimer = setTimeout(() => prewarm(byName.get(fold(name))), 220);
     }
     const item = e.target.closest?.(".tabs button, .seg button, .who button");
     for (const group of document.querySelectorAll(".tabs, .seg, .who")) {
@@ -530,6 +535,8 @@ function pointerMotion() {
 // frame, so an animation can be retargeted mid-flight and keep its velocity (WWDC18 "Designing Fluid
 // Interfaces"). smooth = 0.5s/0, snappy = 0.5s/0.15.
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Developer switch for measuring: localStorage "daily-drip.off" = "aura,wave,video" turns pieces off. */
+const off = (piece) => (localStorage.getItem("daily-drip.off") ?? "").split(",").includes(piece);
 function spring({ from, to, velocity = 0, duration = 0.5, bounce = 0, onUpdate, onDone }) {
   const w = (2 * Math.PI) / duration;
   const k = w * w;
@@ -618,158 +625,78 @@ async function light(url, strength = 1, origin = pointer) {
   root.classList.toggle("lit-strong", strength > 1);
 }
 
-// ---------- the aura: topographic lines radiating from the skin ----------
-// A port of kinda-frame's `contours` generator (server/kindaframe/art/contours.py): isolines where a
-// height field crosses equally spaced levels, at constant pixel width (|v − round(v)| / |∇v|), every
-// fifth an index contour. Here the height is the distance from the skin's own silhouette, domain-
-// warped by fractal value noise, so the lines ring the gun and meander outward, in its colours,
-// fading into the room. Seeded by the skin's name: the same skin always gets the same aura.
-function rng(seed) {
-  let a = 0;
-  for (const ch of seed) a = (Math.imul(a ^ ch.charCodeAt(0), 2654435761) >>> 0);
-  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-/** kinda-frame's _fbm: octaves of smooth random fields, each twice as fine and half as strong, normalized 0..1. */
-function fbm(rand, w, h, base, octaves = 3) {
-  const out = new Float32Array(w * h);
-  let amp = 1, total = 0;
-  for (let o = 0; o < octaves; o++) {
-    const gw = Math.max(2, base * 2 ** o), gh = Math.max(2, Math.round((gw * h) / w));
-    const grid = Float32Array.from({ length: (gw + 2) * (gh + 2) }, rand);
-    for (let y = 0; y < h; y++) {
-      const fy = (y / h) * gh, y0 = Math.floor(fy), ty = fy - y0, sy = ty * ty * (3 - 2 * ty);
-      for (let x = 0; x < w; x++) {
-        const fx = (x / w) * gw, x0 = Math.floor(fx), tx = fx - x0, sx = tx * tx * (3 - 2 * tx);
-        const i = y0 * (gw + 2) + x0;
-        const top = grid[i] * (1 - sx) + grid[i + 1] * sx;
-        const bot = grid[i + gw + 2] * (1 - sx) + grid[i + gw + 3] * sx;
-        out[y * w + x] += amp * (top * (1 - sy) + bot * sy);
-      }
-    }
-    total += amp;
-    amp *= 0.5;
+// ---------- the aura (web/aura-worker.js): computed once per skin off the main thread ----------
+let auraWorker = null;
+const auraReady = new Set();
+const worker = () => (auraWorker ??= new Worker("/aura-worker.js"));
+/** Prepare a skin's aura in the background (on hover), so it is ready when the stage opens. */
+async function prepareAura(skin) {
+  if (!skin?.i || auraReady.has(skin.n) || typeof OffscreenCanvas === "undefined") return;
+  auraReady.add(skin.n);
+  try {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.src = `${skin.i}?light`;
+    await img.decode();
+    const bitmap = await createImageBitmap(img);
+    worker().postMessage({ type: "prepare", key: skin.n, bitmap, colors: skin.p?.length ? skin.p : ["fab387", "f5c2e7", "cba6f7"] }, [bitmap]);
+  } catch {
+    auraReady.delete(skin.n);
   }
-  let lo = Infinity, hi = -Infinity;
-  for (const v of out) { if (v < lo) lo = v; if (v > hi) hi = v; }
-  for (let i = 0; i < out.length; i++) out[i] = (out[i] - lo) / (hi - lo || 1);
-  return out;
 }
-/** Exact Euclidean distance (grid pixels) to the nearest silhouette pixel: Felzenszwalb & Huttenlocher's
- * separable transform (lower envelope of parabolas), rows then columns. Round rings, no octagons. */
-function distanceField(mask, w, h) {
-  const INF = 1e12;
-  const f = new Float64Array(Math.max(w, h)), d = new Float64Array(Math.max(w, h));
-  const v = new Int32Array(Math.max(w, h)), z = new Float64Array(Math.max(w, h) + 1);
-  const pass = (n) => {
-    let k = 0;
-    v[0] = 0; z[0] = -INF; z[1] = INF;
-    for (let q = 1; q < n; q++) {
-      let s2 = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
-      while (s2 <= z[k]) { k--; s2 = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
-      k++; v[k] = q; z[k] = s2; z[k + 1] = INF;
-    }
-    k = 0;
-    for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; d[q] = (q - v[k]) ** 2 + f[v[k]]; }
+/** Hand a canvas to the worker and lay it out around the picture once the worker says how. */
+function showAura(canvas, skin, heroRect) {
+  if (typeof OffscreenCanvas === "undefined" || !canvas.transferControlToOffscreen) return;
+  void prepareAura(skin);
+  const off = canvas.transferControlToOffscreen();
+  const onShown = (e) => {
+    if (e.data.type !== "shown" || e.data.key !== skin.n) return;
+    worker().removeEventListener("message", onShown);
+    // The field is laid out relative to the picture: scale it so its picture box sits on the hero.
+    const { hero, W, H } = e.data;
+    const k = heroRect.width / hero.w;
+    const stage = canvas.parentElement.getBoundingClientRect();
+    Object.assign(canvas.style, {
+      left: `${heroRect.left - stage.left - hero.x * k}px`,
+      top: `${heroRect.top - stage.top + (heroRect.height - hero.h * k) / 2 - hero.y * k}px`,
+      width: `${W * k}px`,
+      height: `${H * k}px`,
+    });
+    canvas.classList.add("on");
   };
-  const g = new Float64Array(w * h);
-  for (let i = 0; i < g.length; i++) g[i] = mask[i] ? 0 : INF;
-  for (let x = 0; x < w; x++) { for (let y = 0; y < h; y++) f[y] = g[y * w + x]; pass(h); for (let y = 0; y < h; y++) g[y * w + x] = d[y]; }
-  for (let y = 0; y < h; y++) { for (let x = 0; x < w; x++) f[x] = g[y * w + x]; pass(w); for (let x = 0; x < w; x++) g[y * w + x] = d[x]; }
-  const out = new Float32Array(w * h);
-  for (let i = 0; i < out.length; i++) out[i] = Math.sqrt(g[i]);
-  return out;
+  worker().addEventListener("message", onShown);
+  worker().postMessage({ type: "show", key: skin.n, canvas: off, still: reduced() || document.documentElement.classList.contains("lite") }, [off]);
 }
-/** kinda-frame's _bilinear: sample at fractional coordinates (whole-pixel sampling folds lines). */
-function bilinear(a, w, h, x, y) {
-  x = Math.min(w - 1.001, Math.max(0, x)); y = Math.min(h - 1.001, Math.max(0, y));
-  const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, i = y0 * w + x0;
-  return a[i] * (1 - fx) * (1 - fy) + a[i + 1] * fx * (1 - fy) + a[i + w] * (1 - fx) * fy + a[i + w + 1] * fx * fy;
-}
-async function drawAura(canvas, skin, heroRect) {
-  const scale = 0.5; // the field at half the stage's resolution, scaled up (soft lines read the same)
-  const W = Math.max(16, Math.round(canvas.clientWidth * scale)), H = Math.max(16, Math.round(canvas.clientHeight * scale));
-  canvas.width = W;
-  canvas.height = H;
-  const img = new Image();
-  img.crossOrigin = "anonymous";
-  img.src = `${skin.i}?light`;
-  await img.decode();
-  // The silhouette, where the picture sits on the stage.
-  const cr = canvas.getBoundingClientRect();
-  const off = document.createElement("canvas");
-  off.width = W; off.height = H;
-  const g = off.getContext("2d", { willReadFrequently: true });
-  const ratio = Math.min(heroRect.width / img.naturalWidth, heroRect.height / img.naturalHeight);
-  const iw = img.naturalWidth * ratio, ih = img.naturalHeight * ratio;
-  g.drawImage(img, (heroRect.left - cr.left + (heroRect.width - iw) / 2) * scale, (heroRect.top - cr.top + (heroRect.height - ih) / 2) * scale, iw * scale, ih * scale);
-  const alpha = g.getImageData(0, 0, W, H).data;
-  const mask = new Uint8Array(W * H);
-  for (let i = 0; i < mask.length; i++) mask[i] = alpha[i * 4 + 3] > 60 ? 1 : 0;
-  const dist = distanceField(mask, W, H);
-  // Domain warp (kinda-frame: sample the field at displaced coordinates -> meandering lines).
-  const rand = rng(skin.n);
-  const warp = 0.05 + rand() * 0.05;
-  const dx = fbm(rand, W, H, 2, 2), dy = fbm(rand, W, H, 2, 2);
-  const spacing = 9 + rand() * 4; // grid px between lines (about 18-26 CSS px)
-  const v = new Float32Array(W * H);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const i = y * W + x;
-    v[i] = bilinear(dist, W, H, x + (dx[i] - 0.5) * warp * W, y + (dy[i] - 0.5) * warp * H) / spacing;
+
+// ---------- skin details and preview videos, warmed on hover ----------
+const details = new Map();
+const detailsOf = (name) => {
+  if (!details.has(name)) details.set(name, api(`/api/skin?name=${encodeURIComponent(name)}`).then((r) => r.body).catch((err) => { details.delete(name); throw err; }));
+  return details.get(name);
+};
+/** Up to two hidden videos already buffering (desktop only); the stage takes the element itself. */
+const warm = new Map();
+function warmVideo(url) {
+  if (!url || warm.has(url) || matchMedia("(max-width: 700px), (pointer: coarse)").matches) return;
+  const v = Object.assign(document.createElement("video"), { muted: true, loop: true, playsInline: true, preload: "auto", src: url });
+  warm.set(url, v);
+  while (warm.size > 2) {
+    const [old, el] = warm.entries().next().value;
+    el.removeAttribute("src");
+    el.load();
+    warm.delete(old);
   }
-  // Precompute what never changes: which pixels can carry a line, their level value, slope and fade.
-  const colors = (skin.p?.length ? skin.p : ["fab387", "f5c2e7", "cba6f7"]).map((h) => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]);
-  const reach = Math.min(W, H) * 0.55;
-  const idx = [], val = [], grd = [], fad = [];
-  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
-    const i = y * W + x;
-    const d = dist[i];
-    if (d < 1.5 || d > reach) continue;
-    const grad = Math.hypot((v[i + 1] - v[i - 1]) / 2, (v[i + W] - v[i - W]) / 2);
-    if (grad < 0.004) continue;
-    idx.push(i); val.push(v[i]); grd.push(grad); fad.push(Math.exp(-((d / (reach * 0.42)) ** 1.6)));
-  }
-  const n = idx.length;
-  const I = Int32Array.from(idx), V = Float32Array.from(val), G = Float32Array.from(grd), F = Float32Array.from(fad);
-  const out = g.createImageData(W, H);
-  const px = out.data;
-  const ctx = canvas.getContext("2d");
-  // One frame: lines of constant width, |(v − phase) − round(v − phase)| / |∇v|, every fifth an index
-  // contour; the phase grows, so the rings flow outward from the gun.
-  const frame = (phase) => {
-    for (let k = 0; k < n; k++) {
-      const u = V[k] - phase;
-      const level = Math.round(u);
-      const index = ((level % 5) + 5) % 5 === 0;
-      const line = 1 - Math.abs(u - level) / G[k] / (index ? 1.6 : 0.8);
-      const o = I[k] * 4;
-      if (line <= 0) { px[o + 3] = 0; continue; }
-      const c = colors[((level % colors.length) + colors.length) % colors.length];
-      px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2];
-      px[o + 3] = 255 * line * F[k] * (index ? 0.95 : 0.6);
-    }
-    ctx.putImageData(out, 0, 0);
-  };
-  frame(0);
-  // Flow slowly (0.22 rings a second) at about 20 frames a second while the stage is open; still for
-  // light mode and reduced motion.
-  let raf = 0, last = 0;
-  const still = () => reduced() || document.documentElement.classList.contains("lite");
-  const t0 = performance.now();
-  const loop = (now) => {
-    if (!canvas.isConnected) return;
-    if (!document.hidden && !still() && now - last > 50) {
-      last = now;
-      frame(((now - t0) / 1000) * 0.22);
-    }
-    raf = requestAnimationFrame(loop);
-  };
-  raf = requestAnimationFrame(loop);
-  canvas.stopAura = () => cancelAnimationFrame(raf);
-  // Reveal outward from the gun.
-  const cx = (heroRect.left - cr.left + heroRect.width / 2) / cr.width * 100, cy = (heroRect.top - cr.top + heroRect.height / 2) / cr.height * 100;
-  canvas.style.setProperty("--ax", `${cx}%`);
-  canvas.style.setProperty("--ay", `${cy}%`);
-  canvas.classList.add("on");
+}
+function takeVideo(url) {
+  const v = warm.get(url);
+  warm.delete(url);
+  return v ?? null;
+}
+/** Hovering a card for a moment: get its details, start its video and its aura. */
+function prewarm(skin) {
+  if (!skin) return;
+  void prepareAura(skin);
+  detailsOf(skin.n).then((d) => warmVideo(d.video)).catch(() => {});
 }
 
 // ---------- the stage: a skin zooms out of its tile (iOS 18's zoom transition) ----------
@@ -812,7 +739,7 @@ async function openStage(name, fromImg) {
   const info = $(".info", el);
   const reelEl = $(".reel", el);
   const gunBox = fromImg?.getBoundingClientRect();
-  void light(s.i, 2, gunBox?.width ? { x: gunBox.left + gunBox.width / 2, y: gunBox.top + gunBox.height / 2 } : pointer);
+  if (!off("wave")) void light(s.i, 2, gunBox?.width ? { x: gunBox.left + gunBox.width / 2, y: gunBox.top + gunBox.height / 2 } : pointer);
 
   // Where the art starts (its tile) and lands (the hero), as a transform on the hero. The tile's
   // picture is measured at rest (no hover lift or tilt), since that is where it will sit again.
@@ -840,15 +767,17 @@ async function openStage(name, fromImg) {
     return near[0] ?? null;
   };
   let p = 0, drag = { x: 0, y: 0 }, anim = null;
+  const tilt = { x: 0, y: 0, tx: 0, ty: 0, raf: 0 };
   const paint = () => {
     const q = Math.max(0, p);
     const x = from.x * (1 - p) + drag.x;
     const y = from.y * (1 - p) + drag.y;
     const sc = from.s + (1 - from.s) * p - Math.max(0, drag.y) / 2400;
-    hero.style.transform = `translate(${x}px, ${y}px) scale(${sc})`;
+    const tx = tilt.x, ty = tilt.y;
+    hero.style.transform = `translate(${x + tx * 6}px, ${y + ty * 4}px) scale(${sc}) perspective(900px) rotateY(${tx * 11}deg) rotateX(${-ty * 9}deg)`;
     const fade = Math.min(1, q) * (1 - Math.min(0.85, Math.max(0, drag.y) / 500));
     scrim.style.opacity = String(fade);
-    const rest = Math.max(0, (q - 0.35) / 0.65) * (1 - Math.min(1, Math.max(0, drag.y) / 240));
+    const rest = Math.max(0, (q - 0.15) / 0.85) * (1 - Math.min(1, Math.max(0, drag.y) / 240));
     for (const child of info.children) if (!child.classList.contains("hero")) { child.style.opacity = String(rest); child.style.transform = `translateY(${(1 - Math.min(1, q)) * 24}px)`; }
     reelEl.style.opacity = String(rest);
     reelEl.style.transform = `translateY(${(1 - Math.min(1, q)) * 32}px) scale(${0.97 + 0.03 * Math.min(1, q)})`;
@@ -863,13 +792,16 @@ async function openStage(name, fromImg) {
     anim = spring({ from: p, to: target, velocity, duration: 0.5, bounce: opts.bounce ?? 0, onUpdate: (x) => ((p = x), paint()), onDone: opts.onDone });
   };
   paint();
-  go(1, 0);
+  // Resolved when the zoom lands: the video waits for it, so starting its decoder never stalls the motion.
+  let landed;
+  const opened = new Promise((r) => (landed = r));
+  go(1, 0, { onDone: () => landed() });
+  setTimeout(() => landed(), 900);
   // The aura is drawn once, around where the picture comes to rest.
-  const auraCanvas = $(".aura", el);
-  requestAnimationFrame(() => void drawAura(auraCanvas, s, heroBox()).catch(() => {}));
+  if (!off("aura")) showAura($(".aura", el), s, heroBox());
 
   // The stage's own content: levels, the preview video, who has it today.
-  api(`/api/skin?name=${encodeURIComponent(s.n)}`).then(({ body }) => {
+  detailsOf(s.n).then((body) => {
     if (!el.isConnected) return;
     const reel = $(".reel", el);
     // On a phone nothing heavy loads until asked: the preview shows its real download size first.
@@ -883,9 +815,24 @@ async function openStage(name, fromImg) {
         reel.innerHTML = `<button class="play" data-url="${esc(url)}">${ICON.play()}<span>${esc(T.stagePlay)}</span>${bytes ? `<span class="size">${esc(mb(bytes))}</span>` : ""}</button>`;
         return;
       }
-      reel.innerHTML = `<video src="${esc(url)}" autoplay ${muted ? "muted" : ""} loop playsinline preload="auto"></video>
+      // The picture stands in (with a shimmer) until the video actually plays, then the video fades in.
+      reel.innerHTML = `<div class="reel-wait">${s.i ? `<img alt="" src="${esc(s.i)}">` : ""}</div>
         <button class="snd" aria-pressed="${!muted}">${muted ? ICON.mute() : ICON.sound()}${roll(muted ? T.stageMute : T.stageSound)}</button>`;
-      const v = $("video", reel);
+      const warmed = takeVideo(url);
+      const v = warmed ?? Object.assign(document.createElement("video"), { loop: true, playsInline: true, preload: "auto", src: url });
+      v.muted = muted;
+      v.autoplay = true;
+      v.classList.add("reel-video");
+      // A warmed video is already decoding: it goes in at once. A cold one waits for the zoom to land,
+      // so starting it can't hitch the motion.
+      void (warmed ? Promise.resolve() : opened).then(() => {
+        if (!reel.isConnected) return;
+        reel.prepend(v);
+        void v.play?.().then(shown).catch(() => {});
+        if (!v.paused && v.readyState >= 3) shown();
+      });
+      const shown = () => v.isConnected && reel.classList.add("playing");
+      v.addEventListener("playing", shown);
       v.play?.().catch(() => { v.muted = true; muted = true; void v.play().catch(() => {}); });
     };
     reel.addEventListener("click", (e) => {
@@ -904,7 +851,7 @@ async function openStage(name, fromImg) {
         snd.innerHTML = `${muted ? ICON.mute() : ICON.sound()}${roll(muted ? T.stageMute : T.stageSound)}`;
       }
     });
-    play(body.video, body.bytes);
+    if (!off("video")) play(body.video, body.bytes);
     const lv = body.levels.filter((l) => l.level > 1 || l.video);
     if (lv.length > 1) {
       const box = $(".levels", el);
@@ -929,6 +876,28 @@ async function openStage(name, fromImg) {
       w.innerHTML = `<span class="overline">${esc(T.stageInShops)}</span>${shops.map((n) => `<span class="pal">${esc(n ?? T.stageYou)}</span>`).join("")}`;
     }
   }).catch(() => { const r = $(".reel", el); if (r) r.innerHTML = ""; });
+
+  // Parallax: inside a zone just around the picture, it tilts toward the pointer in 3D and the aura
+  // drifts the other way, eased frame by frame only while moving; still for reduced motion and light mode.
+  const auraEl = $(".aura", el);
+  const tiltStep = () => {
+    tilt.x += (tilt.tx - tilt.x) * 0.18;
+    tilt.y += (tilt.ty - tilt.y) * 0.18;
+    paint();
+    if (auraEl) auraEl.style.translate = `${-tilt.x * 14}px ${-tilt.y * 10}px`;
+    const settled = Math.abs(tilt.tx - tilt.x) < 0.002 && Math.abs(tilt.ty - tilt.y) < 0.002;
+    tilt.raf = settled ? 0 : requestAnimationFrame(tiltStep);
+  };
+  el.addEventListener("pointermove", (e) => {
+    if (start || reduced() || document.documentElement.classList.contains("lite") || p < 0.98) return;
+    const r = heroBox();
+    const zone = { x: r.width * 0.18, y: Math.max(r.height * 0.6, 60) };
+    const inside = e.clientX > r.left - zone.x && e.clientX < r.right + zone.x && e.clientY > r.top - zone.y && e.clientY < r.bottom + zone.y;
+    tilt.tx = inside ? Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / (r.width / 2 + zone.x))) : 0;
+    tilt.ty = inside ? Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / (r.height / 2 + zone.y))) : 0;
+    if (!tilt.raf) tilt.raf = requestAnimationFrame(tiltStep);
+  });
+  el.addEventListener("pointerleave", () => { tilt.tx = tilt.ty = 0; if (!tilt.raf) tilt.raf = requestAnimationFrame(tiltStep); });
 
   // Drag down to dismiss: the art follows the finger, rubber-banded upward; a flick is projected forward.
   let start = null, hist = [], downAt = null, downOn = null;
@@ -990,7 +959,7 @@ async function openStage(name, fromImg) {
     // The aura leaves first and fast (leave fast), so the picture flies home over the plain room.
     const aura = $(".aura", el);
     if (aura) {
-      aura.stopAura?.();
+      auraWorker?.postMessage({ type: "stop" });
       Object.assign(aura.style, { transition: "opacity 150ms cubic-bezier(.5, 0, .75, 0)", opacity: "0" });
     }
     if (stage === api_) stage = null;

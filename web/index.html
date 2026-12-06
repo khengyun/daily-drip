@@ -54,9 +54,13 @@ svg.i.s { width: 16px; height: 16px; stroke-width: 2; }
 @property --l2 { syntax: "<color>"; inherits: true; initial-value: #f5c2e7; }
 @property --l3 { syntax: "<color>"; inherits: true; initial-value: #cba6f7; }
 @property --lit { syntax: "<number>"; inherits: true; initial-value: 0; }
-html { --l1: #fab387; --l2: #f5c2e7; --l3: #cba6f7; --lit: 0; transition: --l1 .35s var(--ease-out-expo), --l2 .35s var(--ease-out-expo), --l3 .35s var(--ease-out-expo), --lit .35s var(--ease-out-expo); }
+/* Set at once, never transitioned: animating inherited variables on the root restyled the whole page
+   every frame (a 180-270ms stall when a stage opened). The halo canvas's wave does the smooth part. */
+html { --l1: #fab387; --l2: #f5c2e7; --l3: #cba6f7; --lit: 0; }
 html.lit { --lit: .55; }
 html.lit.lit-strong { --lit: 1; }
+/* The stage's glow fades in by opacity alone (cheap on the GPU). */
+html.lit-strong .stage .scrim::after { opacity: .55; }
 
 .halo { position: fixed; inset: 0; z-index: -2; overflow: hidden; background: var(--ground-deep); pointer-events: none; }
 /* The Halo is one small canvas (an eighth of the screen, scaled up), drawn about 15 times a second
@@ -337,16 +341,16 @@ html.staged { overflow: hidden; }
 .stage { position: fixed; inset: 0; z-index: var(--z-flight); touch-action: none; }
 /* The aura (kinda-frame's contours around the skin): drawn once, revealed outward from the gun. */
 @property --reveal { syntax: "<length-percentage>"; inherits: false; initial-value: 0%; }
-.stage .aura { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; --reveal: 0%;
+.stage .aura { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; opacity: 0; --reveal: 0%;
   -webkit-mask-image: radial-gradient(circle at var(--ax, 50%) var(--ay, 50%), #000 calc(var(--reveal) - 12%), transparent var(--reveal));
           mask-image: radial-gradient(circle at var(--ax, 50%) var(--ay, 50%), #000 calc(var(--reveal) - 12%), transparent var(--reveal)); }
-.stage .aura.on { opacity: 1; --reveal: 160%; transition: --reveal 1.6s var(--ease-out-expo), opacity var(--dur-enter) var(--ease-out-expo); }
+.stage .aura.on { opacity: 1; --reveal: 90%; transition: --reveal .9s var(--ease-out-expo), opacity var(--dur-enter) var(--ease-out-expo); }
 html.staged-out .stage .aura { opacity: 0; transition: opacity var(--dur-exit) var(--ease-exit); }
 @media (prefers-reduced-motion: reduce) { .stage .aura.on { --reveal: 160%; transition: opacity var(--dur-enter) linear; } }
 
 /* The room dims and goes soft behind the stage; the art's light comes through it. */
 .stage .scrim { position: absolute; inset: 0; background: var(--ground-deep); opacity: 0; }
-.stage .scrim::after { content: ""; position: absolute; inset: 0; opacity: calc(var(--lit) * .55); background:
+.stage .scrim::after { content: ""; position: absolute; inset: 0; opacity: 0; transition: opacity var(--dur-slide) var(--ease-out-expo); background:
   radial-gradient(50vmax 40vmax at 28% 45%, color-mix(in oklab, var(--l1) 70%, transparent), transparent 70%),
   radial-gradient(40vmax 36vmax at 80% 20%, color-mix(in oklab, var(--l2) 55%, transparent), transparent 70%),
   radial-gradient(46vmax 40vmax at 60% 95%, color-mix(in oklab, var(--l3) 55%, transparent), transparent 70%); }
@@ -378,6 +382,17 @@ html.staged-out .stage .aura { opacity: 0; transition: opacity var(--dur-exit) v
 /* Riot's preview video is the hero: 1920x1080, the only HD picture of a skin. */
 .reel { margin: 0; width: 100%; aspect-ratio: 16 / 9; background: var(--ground-deep); opacity: 0; box-shadow: inset 0 0 0 1px var(--line), 0 30px 60px -20px #08080de6; display: grid; place-items: center; overflow: hidden; }
 .reel video { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* While the video buffers: the picture, with a quiet shimmer; the video fades in once it plays. */
+.reel .reel-video { position: absolute; inset: 0; opacity: 0; transition: opacity var(--dur-enter) var(--ease-out-expo); }
+.reel.playing .reel-video { opacity: 1; z-index: 1; }
+.reel .snd { z-index: 2; }
+.reel-wait { transition: opacity var(--dur-enter) var(--ease-out-expo); }
+.reel.playing .reel-wait { opacity: 0; }
+.reel-wait { position: absolute; inset: 0; display: grid; place-items: center; background: linear-gradient(100deg, transparent 30%, #cdd6f40d 50%, transparent 70%) 0 0 / 220% 100%, var(--ground-deep); animation: shimmer 1.4s linear infinite; }
+.reel.playing .reel-wait { animation: none; }
+.reel-wait img { width: 46%; opacity: .75; }
+@keyframes shimmer { to { background-position: -220% 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) { .reel-wait { animation: none; } }
 .reel-note { padding: 18px; text-align: center; }
 .reel.none { aspect-ratio: auto; min-height: 120px; background: none; box-shadow: none; }
 .reel { position: relative; }
