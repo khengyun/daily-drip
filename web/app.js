@@ -714,7 +714,9 @@ async function openStage(name, fromImg) {
   const mine = exact.has(fold(s.n));
   const color = s.c ? `#${s.c}` : "var(--accent)";
   const el = document.createElement("div");
-  el.className = "stage";
+  // No preview video: the picture becomes the showcase in the big column instead of an empty frame.
+  const showcase = !s.v;
+  el.className = `stage${showcase ? " showcase-mode" : ""}`;
   el.setAttribute("role", "dialog");
   el.setAttribute("aria-modal", "true");
   el.setAttribute("aria-label", s.n);
@@ -722,9 +724,9 @@ async function openStage(name, fromImg) {
     <div class="scrim"></div>
     <canvas class="aura" aria-hidden="true"></canvas>
     <div class="stage-in">
-      <figure class="reel"><div class="reel-note overline">${esc(T.actLoading)}</div></figure>
+      ${showcase ? `<figure class="showcase"><div class="hero"><img class="hero-img" alt="" src="${esc(s.i ?? "")}"></div></figure>` : `<figure class="reel"><div class="reel-note overline">${esc(T.actLoading)}</div></figure>`}
       <div class="info">
-        <div class="hero"><img class="hero-img" alt="" src="${esc(s.i ?? "")}"></div>
+        ${showcase ? "" : `<div class="hero"><img class="hero-img" alt="" src="${esc(s.i ?? "")}"></div>`}
         <div class="meta"><span class="chip" style="${rc(s)}">${esc(s.r ?? "")}</span><span class="overline">${esc(s.l ? `${s.l} · ${s.w}` : s.w)}</span></div>
         <h2 class="title">${esc(s.n)}</h2>
         <div class="acts">
@@ -741,7 +743,7 @@ async function openStage(name, fromImg) {
   const hero = $(".hero-img", el);
   const scrim = $(".scrim", el);
   const info = $(".info", el);
-  const reelEl = $(".reel", el);
+  const reelEl = $(".reel", el) ?? $(".showcase", el);
   const gunBox = fromImg?.getBoundingClientRect();
   if (!off("wave")) void light(s.i, 2, gunBox?.width ? { x: gunBox.left + gunBox.width / 2, y: gunBox.top + gunBox.height / 2 } : pointer);
 
@@ -759,8 +761,9 @@ async function openStage(name, fromImg) {
     const nw = hero.naturalWidth || box.width, nh = hero.naturalHeight || box.height;
     const k = Math.min(box.width / nw, box.height / nh);
     const w = nw * k, h = nh * k;
-    hero.style.transformOrigin = `${w / 2}px ${box.height / 2}px`;
-    return new DOMRect(box.left, box.top + (box.height - h) / 2, w, h);
+    const left = showcase ? (box.width - w) / 2 : 0;
+    hero.style.transformOrigin = `${left + w / 2}px ${box.height / 2}px`;
+    return new DOMRect(box.left + left, box.top + (box.height - h) / 2, w, h);
   };
   const offset = (img) => {
     const dst = heroBox();
@@ -789,8 +792,10 @@ async function openStage(name, fromImg) {
     scrim.style.opacity = String(fade);
     const rest = Math.max(0, (q - 0.15) / 0.85) * (1 - Math.min(1, Math.max(0, drag.y) / 240));
     for (const child of info.children) if (!child.classList.contains("hero")) { child.style.opacity = String(rest); child.style.transform = `translateY(${(1 - Math.min(1, q)) * 24}px)`; }
-    reelEl.style.opacity = String(rest);
-    reelEl.style.transform = `translateY(${(1 - Math.min(1, q)) * 32}px) scale(${0.97 + 0.03 * Math.min(1, q)})`;
+    if (!showcase) {
+      reelEl.style.opacity = String(rest);
+      reelEl.style.transform = `translateY(${(1 - Math.min(1, q)) * 32}px) scale(${0.97 + 0.03 * Math.min(1, q)})`;
+    }
   };
   const go = (target, velocity, opts = {}) => {
     anim?.stop();
@@ -813,7 +818,7 @@ async function openStage(name, fromImg) {
   // The stage's own content: levels, the preview video, who has it today.
   detailsOf(s.n).then((body) => {
     if (!el.isConnected) return;
-    const reel = $(".reel", el);
+    const reel = $(".reel", el) ?? document.createElement("figure");
     // On a phone nothing heavy loads until asked: the preview shows its real download size first.
     const phone = matchMedia("(max-width: 700px), (pointer: coarse)").matches;
     // Sound is a remembered choice (on this device), the same every time a stage opens.

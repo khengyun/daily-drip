@@ -385,6 +385,13 @@ html.staged-out .stage .aura { opacity: 0; transition: opacity var(--dur-exit) v
 .who-has { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .who-has .overline { margin-right: 6px; }
 .pal { padding: 6px 12px; background: var(--ground); box-shadow: inset 0 0 0 1px var(--line-strong); font: 600 14px/1 Geist, sans-serif; }
+/* No preview video: the picture is the showcase, centred in the big column, at most 1.5x its own size
+   (valorant-api's pictures are 512px wide), with its aura around it. */
+.showcase { margin: 0; display: grid; place-items: center; min-height: min(62vh, 640px); }
+.showcase .hero { width: 100%; max-width: 768px; height: clamp(220px, 40vh, 420px); }
+.showcase .hero-img { object-position: center; }
+.showcase-mode .info { padding-top: clamp(0px, 6vh, 80px); }
+
 /* Riot's preview video is the hero: 1920x1080, the only HD picture of a skin. */
 .reel { margin: 0; width: 100%; aspect-ratio: 16 / 9; background: var(--ground-deep); opacity: 0; box-shadow: inset 0 0 0 1px var(--line), 0 30px 60px -20px #08080de6; display: grid; place-items: center; overflow: hidden; }
 .reel video { width: 100%; height: 100%; object-fit: cover; display: block; }

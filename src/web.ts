@@ -66,6 +66,8 @@ export interface WebSkin {
   i: string | null;
   /** The picture's own colours ("rrggbb", strongest first), once worked out. */
   p?: string[];
+  /** 1 when Riot has a preview video for the skin (the stage lays out around it). */
+  v?: 1;
 }
 
 const MEDIA = "https://media.valorant-api.com/";
@@ -139,7 +141,7 @@ export function webSkins(catalog: Catalog | null, palette?: (url: string | null)
     const tier = catalog?.tiers[s.tier];
     const i = s.icon?.startsWith(MEDIA) ? s.icon : null;
     const p = palette?.(i);
-    out.set(s.name, { n: s.name, w: s.weapon, l: s.collection, r: tier?.name ?? null, c: tier?.color ?? null, i, ...(p?.length ? { p } : {}) });
+    out.set(s.name, { n: s.name, w: s.weapon, l: s.collection, r: tier?.name ?? null, c: tier?.color ?? null, i, ...(p?.length ? { p } : {}), ...(s.video?.startsWith(VIDEO) ? { v: 1 as const } : {}) });
   }
   return [...out.values()].sort((a, b) => a.n.localeCompare(b.n));
 }
