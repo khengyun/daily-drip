@@ -313,7 +313,36 @@ function render() {
 
 // ---------- sections ----------
 
+/** The section whose panels slide in when its content lands (once, after a tab change). */
+let opening = null;
+/** False until the first section is shown: the page's first paint isn't a tab change. */
+let booted = false;
+const still = () => reduced() || document.documentElement.classList.contains("lite");
+const EASE_OPEN = "cubic-bezier(.16, 1, .3, 1)";
+
+/** A tab's pane opens from the console's side to the right: a soft wipe with a short slide. */
+function openPane(el) {
+  if (!el) return;
+  for (const a of el.getAnimations()) if (a.id === "open") a.cancel();
+  const frames = still()
+    ? [{ opacity: 0 }, { opacity: 1 }]
+    : [
+        { clipPath: "inset(0 100% 0 0 round 22px)", transform: "translateX(-28px)", opacity: 0.35 },
+        { clipPath: "inset(0 0% 0 0 round 0px)", transform: "translateX(0)", opacity: 1 },
+      ];
+  el.animate(frames, { id: "open", duration: still() ? 180 : 560, easing: still() ? "linear" : EASE_OPEN });
+}
+
+/** The pane's panels follow the wipe, one after another. */
+function openPanels(el) {
+  if (!el || still()) return;
+  [...el.children].slice(0, 10).forEach((c, i) =>
+    c.animate([{ opacity: 0, transform: "translateX(-22px)" }, { opacity: 1, transform: "translateX(0)" }], { duration: 460, delay: 90 + i * 60, easing: EASE_OPEN, fill: "backwards" }),
+  );
+}
+
 function go(name) {
+  const before = section;
   section = SECTIONS.includes(name) ? name : "wishlist";
   if (location.hash !== `#/${section}`) history.replaceState(null, "", `#/${section}`);
   for (const b of document.querySelectorAll(".tabs button")) b.setAttribute("aria-current", String(b.dataset.section === section));
@@ -321,7 +350,11 @@ function go(name) {
   $("#view").hidden = section === "wishlist";
   $(".page")?.classList.toggle("on-wishlist", section === "wishlist");
   fitBoard();
+  const changed = before !== section && booted;
+  booted = true;
+  opening = changed ? section : null;
   renderSection();
+  if (changed) openPane(section === "wishlist" ? $("#board") : $("#view"));
 }
 
 async function load(key, path) {
@@ -332,13 +365,25 @@ async function load(key, path) {
 function renderSection() {
   const view = $("#view");
   if (!view || section === "wishlist") return;
-  if (section === "collection") return void (view.innerHTML = collectionHtml());
+  const landed = () => {
+    if (opening !== section) return;
+    opening = null;
+    openPanels(view);
+  };
+  if (section === "collection") {
+    view.innerHTML = collectionHtml();
+    return landed();
+  }
   const draw = { shops: [shopsHtml, "shops", "/api/shops"], stats: [statsHtml, "stats", "/api/stats"], agents: [agentsHtml, "agents", "/api/agents"], settings: [settingsHtml, "settings", "/api/settings"] }[section];
   if (!draw) return;
   const [html, key, path] = draw;
   if (!cache[key]) view.innerHTML = `<div class="view-note panel">${esc(T.actLoading)}</div>`;
   load(key, path)
-    .then((data) => { if (section === key) view.innerHTML = html(data); })
+    .then((data) => {
+      if (section !== key) return;
+      view.innerHTML = html(data);
+      landed();
+    })
     .catch((err) => { if (err.fatal) center(err.message); else view.innerHTML = `<div class="view-note panel">${esc(fill(T.actFailed, { why: err.message }))}</div>`; });
 }
 
