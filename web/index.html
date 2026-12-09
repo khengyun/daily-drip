@@ -40,9 +40,9 @@
   --z-sticky: 10; --z-flight: 30; --z-grain: 40; --z-toast: 50;
 }
 * { box-sizing: border-box; }
-html { background: var(--ground-deep); scrollbar-gutter: stable; scrollbar-color: var(--line) var(--ground-deep); scrollbar-width: thin; }
+html { background: var(--ground-deep); scrollbar-color: var(--line) var(--ground-deep); scrollbar-width: thin; }
 html, body { overflow-x: clip; }
-body { margin: 0; min-height: 100vh; color: var(--ink); font: 400 14px/24px Geist, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: hidden; font-variant-numeric: tabular-nums; }
+body { margin: 0; color: var(--ink); font: 400 14px/24px Geist, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: hidden; font-variant-numeric: tabular-nums; }
 ::selection { background: var(--halo-3); color: var(--on-halo); }
 :focus { outline: none; }
 :focus-visible { box-shadow: var(--focus-ring); }
@@ -71,24 +71,15 @@ html.lit-strong .stage .scrim::after { opacity: .55; }
 .grain { position: fixed; inset: 0; z-index: var(--z-grain); pointer-events: none; opacity: .05; background: var(--grain-alpha); }
 @keyframes boil { 0%, 100% { transform: translate(0, 0); } 17% { transform: translate(-70px, 40px); } 33% { transform: translate(50px, -60px); } 50% { transform: translate(-30px, 80px); } 67% { transform: translate(80px, 20px); } 83% { transform: translate(-60px, -40px); } }
 
-/* ---------- layout: switches on the page's width (compact, medium, wide, spread) ---------- */
-.page { display: grid; grid-template-columns: 1fr; grid-template-areas: "console" "board" "margin"; gap: var(--pad); padding: var(--pad); min-height: 100vh; }
+/* ---------- layout: one screen, never scrolled. The board fits itself into what's left (fitBoard). ---------- */
+html, body { height: 100%; overflow: hidden; }
+.page { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "console" "margin" "board"; gap: var(--pad); padding: var(--pad); height: 100vh; height: 100dvh; }
 .console { grid-area: console; } .margin { grid-area: margin; } .board-wrap { grid-area: board; }
-.console, .margin { display: flex; flex-direction: column; gap: var(--pad); min-width: 0; }
+.console, .margin { display: flex; flex-direction: column; gap: var(--pad); min-width: 0; min-height: 0; }
 @media (min-width: 1200px) {
-  .page { grid-template-columns: minmax(400px, 34%) 1fr; grid-template-rows: auto 1fr; grid-template-areas: "console board" "margin board"; align-items: start; }
-  .console.panel { grid-area: console; position: sticky; top: var(--pad); max-height: calc(100vh - 2 * var(--pad)); }
-  .margin { grid-area: margin; }
-  .board-wrap { grid-area: board; }
-  /* While searching, results take the left column; today's shop steps aside until the spread. */
-  .searching .margin { display: none; }
-}
-/* Below the spread, suggestions give way to today's shop until you type. */
-@media (max-width: 2399px) { .page:not(.searching) .results { display: none; } }
-@media (min-width: 2400px) {
-  /* The spread: search | the board | today's shop, kept inside the middle ~2950px. */
-  .page { grid-template-columns: minmax(560px, 26fr) 52fr minmax(420px, 22fr); grid-template-rows: auto; grid-template-areas: "console board margin"; max-width: 2950px; margin: 0 auto; }
-  .margin, .searching .margin { display: flex; position: sticky; top: var(--pad); }
+  /* Wide: the console and today's shop on the left, the board filling the right. */
+  .page { grid-template-columns: clamp(420px, 34%, 600px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "console board" "margin board"; }
+  .margin > .today { flex: 1; min-height: 0; }
 }
 
 /* ---------- the console: solid, square ---------- */
@@ -100,15 +91,22 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 .count { justify-self: end; text-align: right; font: 600 14px/1 "Geist Mono", monospace; letter-spacing: .06em; color: var(--ink-muted); }
 .count b { display: block; font: 800 clamp(28px, 2vw, 44px)/1 "Bricolage Grotesque", sans-serif; letter-spacing: -.02em; color: var(--ink); margin-bottom: 6px; }
 .count.full b { color: var(--danger); }
-.reset { padding: 20px 22px 22px; display: grid; gap: 12px; }
+.reset { padding: 12px 22px 16px; display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 8px 12px; box-shadow: 0 -1px 0 var(--line); }
 .reset .lbl { font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .06em; color: var(--ink-muted); }
-.reset .time { font: 800 clamp(48px, 3.6vw, 88px)/.9 "Bricolage Grotesque", sans-serif; letter-spacing: -.035em; }
-.reset .bar { height: 8px; background: var(--ground-deep); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.reset .time { font: 800 clamp(26px, 1.9vw, 40px)/.9 "Bricolage Grotesque", sans-serif; letter-spacing: -.035em; }
+.reset .bar { grid-column: 1 / -1; height: 6px; background: var(--ground-deep); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
 .reset .bar i { display: block; height: 100%; transform-origin: left center; transform: scaleX(var(--left, .5)); background: linear-gradient(90deg, var(--halo-1), var(--halo-2)); transition: transform 1s linear; }
 .field { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; height: 58px; padding: 0 8px 0 18px; border-radius: var(--r); background: var(--ground-deep); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink-muted); transition: box-shadow var(--dur-hover) var(--ease-out-expo); }
 .field:focus-within { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px #cba6f733; color: var(--ink); }
 .field input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--ink); font: 500 18px/24px Geist, sans-serif; caret-color: var(--halo-1); }
 .field input::placeholder { color: var(--ink-muted); }
+button.field { width: 100%; border: 0; text-align: left; cursor: pointer; font: inherit; color: var(--ink-muted); }
+button.field:hover { box-shadow: inset 0 0 0 1px var(--accent); color: var(--ink); }
+/* In the console, search is a magnifier button in the heading row; the field itself lives in the finder. */
+.head { grid-template-columns: auto 1fr auto auto; }
+.head button.field { grid-column: auto; width: 56px; height: 56px; padding: 0; justify-content: center; color: var(--ink); }
+.head button.field .ph, .head button.field .kbd { display: none; }
+.field .ph { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 18px/24px Geist, sans-serif; }
 .field input:focus-visible { box-shadow: none; }
 .field input::-webkit-search-cancel-button { display: none; }
 .kbd { font: 600 11px/1 "Geist Mono", monospace; color: var(--ink-muted); padding: 6px 8px; box-shadow: inset 0 0 0 1px var(--line); border-radius: var(--r); }
@@ -154,9 +152,12 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 /* Today's shop: the event. */
 .today .thead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 20px 22px 14px; }
 .today h2 { margin: 0; font: 800 clamp(24px, 1.6vw, 34px)/1 "Bricolage Grotesque", sans-serif; letter-spacing: -.02em; }
-.today .offers { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); padding: 0 22px 22px; }
-.today .tile { min-height: 190px; }
-.today .tile .art img { max-height: 96px; }
+.today { display: flex; flex-direction: column; }
+#today { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.today .offers { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(0, 1fr); gap: var(--gap); padding: 0 22px 16px; }
+.today .tile { min-height: 0; }
+.today .tile .art { position: relative; min-height: 0; }
+.today .tile .art img { position: absolute; inset: 0; margin: auto; max-height: 100%; }
 .today .tile.hit { background: none; box-shadow: var(--halo-glow); isolation: isolate; color: var(--on-halo); }
 .today .tile.hit::before, .today .tile.hit::after { content: ""; position: absolute; inset: 0; z-index: -1; }
 .today .tile.hit::before { background: linear-gradient(115deg, var(--s1, var(--halo-1)), var(--s2, var(--halo-2)) 55%, var(--s3, var(--halo-1))); background-size: 220% 100%; transition: background-position var(--dur-slide) var(--ease-out-expo); }
@@ -167,19 +168,43 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 .flag { align-self: flex-start; margin-top: 8px; font: 600 11px/14px "Geist Mono", monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--on-halo); padding: 3px 7px; background: #11111b1f; box-shadow: inset 0 0 0 1px #11111b59; }
 .today .quiet { padding: 0 22px 22px; color: var(--ink-muted); }
 
+/* ---------- the finder: search opens over the page (from "+", the search button or "/") ---------- */
+.finder { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: clamp(12px, 5vh, 56px) var(--pad); }
+.finder[hidden] { display: none; }
+.finder .scrim { position: absolute; inset: 0; background: #11111bd9; animation: fade var(--dur-enter) var(--ease-out-expo) both; }
+.finder-box { position: relative; display: flex; flex-direction: column; min-width: 0; width: min(1180px, 100%); height: min(900px, 100%); animation: pop var(--dur-enter) var(--ease-out-expo) both; }
+@keyframes pop { from { opacity: 0; transform: translateY(14px) scale(.98); } }
+@keyframes fade { from { opacity: 0; } }
+.finder-top { display: flex; align-items: center; gap: 10px; padding: 18px 22px 14px; }
+.finder-top .field { flex: 1; min-width: 0; }
+.finder-top .count { flex: none; }
+.finder-top .count b { font-size: 26px; margin-bottom: 4px; }
+.finder .shut { display: grid; place-items: center; flex: none; width: 58px; height: 58px; border: 0; border-radius: var(--r); background: var(--ground-deep); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink-muted); cursor: pointer; }
+.finder .shut:hover { color: var(--ink); background: var(--surface); }
+.finder .results { flex: 1; min-height: 0; }
+@media (max-width: 600px) {
+  .finder { padding: 0; }
+  .finder-box { width: 100%; height: 100%; }
+  .finder-top { padding: 12px 14px 10px; gap: 8px; }
+  .finder-top .count { display: none; }
+  .finder .shut, .finder-top .field { height: 48px; }
+  .finder .shut { width: 48px; }
+  .finder-top .field input { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .finder .scrim, .finder-box { animation: fade var(--dur-enter) linear both; } }
+
 /* ---------- the board: a 25-slot bento ---------- */
-.board-wrap { container-type: inline-size; min-width: 0; }
-.board { --cols: 2; display: grid; grid-template-columns: repeat(var(--cols), 1fr); grid-auto-rows: calc((100cqi - (var(--cols) - 1) * var(--gap)) / var(--cols)); grid-auto-flow: dense; gap: var(--gap); }
-@container (min-width: 520px) { .board { --cols: 4; } }
-@container (min-width: 760px) { .board { --cols: 5; } }
-@container (min-width: 960px) { .board { --cols: 6; } }
-@container (min-width: 1120px) { .board { --cols: 7; } }
-@container (min-width: 1280px) { .board { --cols: 8; } }
-@container (min-width: 1560px) { .board { --cols: 9; } }
-.slot { position: relative; isolation: isolate; display: flex; flex-direction: column; min-width: 0; padding: 14px; background-color: var(--ground); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; animation: land var(--dur-enter) var(--ease-out-expo) both; }
+.board-wrap { container-type: inline-size; min-width: 0; min-height: 0; }
+.board { --cols: 4; --rows: 7; height: 100%; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); grid-auto-rows: 48px; grid-auto-flow: dense; gap: var(--gap); overflow: hidden; }
+.slot[hidden] { display: none; }
+.slot { position: relative; isolation: isolate; display: flex; flex-direction: column; min-width: 0; min-height: 0; container-type: size; padding: clamp(8px, 1vw, 14px); background-color: var(--ground); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; animation: land var(--dur-enter) var(--ease-out-expo) both; }
 @keyframes land { from { opacity: 0; transform: scale(.96); } }
 .slot.w2 { grid-column: span 2; }
 .slot.big { grid-column: span 2; grid-row: span 2; }
+/* Small cells (a phone, or a full board on a short screen): only the art, with its rarity as a square in the corner. The name stays as the tooltip. */
+@container (max-height: 180px) { .slot .gn { display: none; } .slot.big .nm { font-size: 20px; } }
+@container (max-height: 110px) or (max-width: 160px) { .slot:not(.pat):not(.empty) .nm, .slot:not(.pat) .gn, .slot .no, .slot.pat .strip { display: none; } .slot .top .chip { font-size: 0; gap: 0; } .slot .art { margin: 2px 0 0; } .slot.pat .word { font-size: 20px; } .slot.empty .no { display: block; font-size: 15px; } .slot .rm { top: 2px; right: 2px; width: 28px; height: 28px; } }
+
 .slot .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; min-height: 20px; }
 .slot .no { font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .08em; color: var(--ink-muted); }
 .slot .art { position: relative; flex: 1; min-height: 0; margin: 6px 0 8px; }
@@ -222,11 +247,20 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 /* ---------- sections ---------- */
 .tabs { display: flex; gap: 0; margin: 0 22px 14px; box-shadow: inset 0 0 0 1px var(--line); }
 .tabs button { flex: 1; min-width: 0; height: 42px; padding: 0 8px; border: 0; border-radius: 0; background: none; color: var(--ink-muted); font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background var(--dur-hover) var(--ease-out-expo), color var(--dur-hover) var(--ease-out-expo); }
+/* Each tab: its icon above its label. */
+.tabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 58px; padding: 0 4px; letter-spacing: .02em; }
+.tabs button > .roll { max-width: 100%; }
+.tabs button svg.i { width: 18px; height: 18px; }
+.tabs.icons button { height: 46px; }
+.tabs.icons button > .roll { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.tabs.icons button svg.i { width: 20px; height: 20px; }
 .tabs button + button { box-shadow: inset 1px 0 0 var(--line); }
 .tabs button:hover { background: var(--surface); color: var(--ink); }
 .tabs button[aria-current="true"] { background: var(--ink); color: var(--ground-deep); }
 .view[hidden], .board[hidden] { display: none; }
 .view { display: flex; flex-direction: column; gap: var(--gap); }
+/* The other sections scroll inside the board's area; the page itself never does. */
+.view { height: 100%; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .view-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 4px 2px 10px; }
 .view-head h2 { margin: 0; font: 800 clamp(34px, 2.6vw, 64px)/.95 "Bricolage Grotesque", sans-serif; letter-spacing: -.035em; text-shadow: 0 2px 18px #11111b99; }
 .view-head .overline { font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--ink); }
@@ -285,6 +319,100 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 .btn:hover { background: #45475a; }
 .btn.danger { color: var(--danger); background: none; box-shadow: inset 0 0 0 1px #f38ba866; }
 
+
+/* ---------- agents: the #1 agent's card, its numbers, every agent owned ---------- */
+.agents { display: grid; grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr); gap: var(--gap); height: 100%; min-height: 0; }
+@container (max-width: 700px) { .agents { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(300px, 1fr) auto; height: auto; min-height: 100%; } }
+.ag-side { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; }
+/* The card: valorant-api's art in layers (gradient, the agent's word art, the portrait), squared. */
+.ag-card { position: relative; isolation: isolate; overflow: hidden; display: block; width: 100%; height: 100%; min-height: 300px; padding: 0; border: 0; border-radius: 0; text-align: left; color: var(--ink); cursor: pointer; background: var(--ground-deep);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--a1) 50%, var(--line)), var(--lift);
+  transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform var(--dur-slide) var(--ease-spring), box-shadow var(--dur-hover) var(--ease-out-expo); }
+.ag-card.live { transition: transform var(--dur-press) linear, box-shadow var(--dur-hover) var(--ease-out-expo); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--a1) 80%, white), 0 30px 60px -20px #08080de6, 0 0 48px -12px var(--a1); }
+.ag-card:active { scale: .985; }
+.ag-bgc { position: absolute; inset: 0; z-index: -3; background: linear-gradient(170deg, var(--a1), var(--a3) 45%, var(--a2)); }
+.ag-word { position: absolute; inset: -6% -30%; z-index: -2; background: center / contain no-repeat; opacity: .32; translate: calc(var(--px, 0) * -12px) calc(var(--py, 0) * -8px); transition: translate var(--dur-slide) var(--ease-out-expo); }
+.ag-por { position: absolute; left: 50%; bottom: 0; height: 96%; max-width: none; z-index: -1; translate: calc(-50% + var(--px, 0) * 9px) calc(var(--py, 0) * 5px); filter: drop-shadow(0 20px 30px #08080dcc); transition: translate var(--dur-slide) var(--ease-out-expo), scale var(--dur-slide) var(--ease-out-expo); animation: rise-por 700ms 120ms var(--ease-out-expo) both; }
+.ag-card.live .ag-por { scale: 1.03; }
+@keyframes rise-por { from { opacity: 0; transform: translateY(36px); } }
+.ag-card::after { content: ""; position: absolute; inset: 0; z-index: 0; background: linear-gradient(transparent 45%, #11111bf2 84%); pointer-events: none; }
+.ag-top { position: absolute; top: 16px; left: 16px; right: 16px; z-index: 1; display: flex; justify-content: space-between; font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .12em; text-transform: uppercase; }
+.ag-role { display: inline-flex; align-items: center; gap: 8px; }
+.ag-role img { width: 16px; height: 16px; }
+.ag-badge { position: absolute; right: 16px; top: 44px; z-index: 1; width: 70px; height: 80px; display: grid; place-items: center; clip-path: polygon(50% 0, 100% 22%, 100% 78%, 50% 100%, 0 78%, 0 22%); background: linear-gradient(160deg, #f9e2af, var(--halo-1) 55%, var(--danger)); color: var(--on-halo); translate: calc(var(--px, 0) * 5px) calc(var(--py, 0) * 5px); }
+.ag-badge b { font: 800 26px/1 "Bricolage Grotesque", sans-serif; margin-top: 8px; }
+.ag-badge small { position: absolute; top: 15px; font: 600 8px/1 "Geist Mono", monospace; letter-spacing: .12em; text-transform: uppercase; }
+.ag-foot { position: absolute; left: 18px; right: 18px; bottom: 18px; z-index: 1; display: flex; flex-direction: column; gap: 8px; }
+.ag-name { font: 800 clamp(40px, 4.2vw, 76px)/.88 "Bricolage Grotesque", sans-serif; letter-spacing: -.035em; text-transform: uppercase; text-shadow: 0 4px 30px #11111bcc; }
+.ag-line { font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .08em; color: var(--ink-muted); }
+.ag-bar { height: 4px; background: #cdd6f422; }
+.ag-bar i { display: block; height: 100%; transform-origin: left center; transform: scaleX(var(--w, 0)); background: linear-gradient(90deg, var(--halo-1), var(--halo-2)); animation: fill-bar 900ms 300ms var(--ease-out-expo) both; }
+@keyframes fill-bar { from { transform: scaleX(0); } }
+/* The pointer's light, and a foil that shifts with the tilt. */
+.ag-sheen, .ag-foil { position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0; transition: opacity var(--dur-hover) var(--ease-out-expo); }
+.ag-sheen { background: radial-gradient(280px circle at var(--mx, 50%) var(--my, 50%), #ffffff26, transparent 65%); }
+.ag-foil { mix-blend-mode: color-dodge; background: linear-gradient(calc(110deg + var(--px, 0) * 40deg), transparent 30%, var(--halo-1) 42%, var(--halo-2) 50%, var(--spark) 58%, transparent 70%) calc(50% + var(--px, 0) * 40%) calc(50% + var(--py, 0) * 40%) / 250% 250%; }
+.ag-card.live .ag-sheen { opacity: 1; }
+.ag-card.live .ag-foil { opacity: .3; }
+/* The numbers. */
+.ag-stats { padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.ag-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.ag-s { padding: 10px 12px; background: var(--ground-sunken); box-shadow: inset 0 0 0 1px var(--line); font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); }
+.ag-s b { display: block; font: 800 clamp(20px, 1.7vw, 30px)/1.1 "Bricolage Grotesque", sans-serif; letter-spacing: -.01em; color: var(--ink); text-transform: none; }
+.ag-s.hot b { color: var(--spark); }
+.ag-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: var(--ground-sunken); box-shadow: inset 0 0 0 1px var(--line); }
+.ag-row b { margin-right: auto; font: 600 14px/20px Geist, sans-serif; }
+.ag-row > .overline:first-child { min-width: 92px; }
+.ag-form { display: flex; flex-wrap: wrap; gap: 3px; margin-left: auto; }
+.ag-form i { display: grid; place-items: center; width: 18px; height: 18px; font: 800 10px/1 Geist, sans-serif; font-style: normal; color: var(--on-halo); }
+.ag-form .w { background: var(--spark); } .ag-form .l { background: var(--danger); } .ag-form .d { background: var(--line-strong); }
+/* Every agent owned. */
+.ag-roster { flex: 1; min-height: 0; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.ag-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 6px; overflow: auto; min-height: 0; scrollbar-width: thin; }
+.ag-pick { position: relative; aspect-ratio: 1; padding: 0; border: 0; border-radius: 0; cursor: pointer; background: linear-gradient(160deg, var(--a1), var(--a2)); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; color: var(--ink); font: 800 14px/1 "Bricolage Grotesque", sans-serif; transition: transform var(--dur-hover) var(--ease-out-expo), box-shadow var(--dur-hover) var(--ease-out-expo); }
+.ag-pick img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ag-pick small { position: absolute; right: 2px; bottom: 2px; padding: 1px 4px; background: #11111bcc; font: 600 10px/14px "Geist Mono", monospace; }
+.ag-pick:hover { transform: translateY(-2px); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ag-pick[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
+.ag-note { color: var(--ink-muted); font-size: 13px; line-height: 18px; }
+/* Show off: the stage. */
+.flex { position: fixed; inset: 0; z-index: var(--z-flight); display: grid; place-items: center; overflow: hidden; background: var(--ground-deep); perspective: 1400px; touch-action: none; cursor: grab; animation: fade var(--dur-enter) var(--ease-out-expo) both; }
+.flex.out { opacity: 0; transition: opacity var(--dur-exit) var(--ease-exit); }
+.fx-room { position: absolute; inset: 0; background: radial-gradient(60vmax 50vmax at 45% 60%, color-mix(in oklab, var(--a1) 70%, transparent), transparent 70%), radial-gradient(40vmax 30vmax at 85% 10%, color-mix(in oklab, var(--a3) 55%, transparent), transparent 70%); }
+.fx-room::after { content: ""; position: absolute; inset: 0; background: var(--grain-alpha); opacity: .08; }
+.fx-floor { position: absolute; left: -20%; right: -20%; bottom: -30%; height: 60%; transform: rotateX(75deg); background: repeating-linear-gradient(90deg, #cdd6f412 0 1px, transparent 1px 60px), repeating-linear-gradient(0deg, #cdd6f412 0 1px, transparent 1px 60px); -webkit-mask: linear-gradient(transparent, #000 60%); mask: linear-gradient(transparent, #000 60%); }
+.fx-rig { position: relative; width: min(440px, 70vw); height: min(640px, 78vh); transform-style: preserve-3d; animation: fx-in 700ms var(--ease-spring) both; }
+@keyframes fx-in { from { opacity: 0; translate: 0 40px; scale: .94; } }
+.fx-rig > * { position: absolute; }
+.fx-word { inset: -10% -40%; background: center / contain no-repeat; opacity: .45; transform: translateZ(-160px) scale(1.3); }
+.fx-ring { left: 50%; top: 80%; width: 120%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; border: 2px solid var(--a1); box-shadow: 0 0 40px var(--a1), inset 0 0 40px var(--a1); transform: rotateX(90deg); }
+.fx-por, .fx-ghost { left: 50%; bottom: 4%; height: 100%; max-width: none; }
+.fx-por { transform: translateX(-50%) translateZ(60px); filter: drop-shadow(0 30px 40px #08080dcc); }
+.fx-ghost { transform: translateX(-50%) translateZ(-40px); filter: brightness(0) blur(6px); opacity: .5; }
+.fx-p { width: 6px; height: 6px; top: 60%; background: var(--a1); box-shadow: 0 0 12px var(--a1); animation: fx-up linear infinite; }
+@keyframes fx-up { from { transform: translate3d(var(--x), 300px, var(--z)); opacity: 0; } 20% { opacity: 1; } to { transform: translate3d(var(--x), -400px, var(--z)); opacity: 0; } }
+.fx-name { left: -18%; bottom: 6%; transform: translateZ(120px); font: 800 clamp(56px, 8vw, 110px)/.85 "Bricolage Grotesque", sans-serif; letter-spacing: -.04em; text-transform: uppercase; text-shadow: 0 10px 30px #08080d; }
+.fx-name small { display: block; font: 600 12px/1.6 "Geist Mono", monospace; letter-spacing: .16em; color: #f9e2af; text-shadow: none; }
+.fx-stats { left: calc(100% + 16px); top: 20%; width: 340px; transform: translateZ(100px); display: flex; flex-direction: column; gap: 6px; }
+.fx-stats .ag-s, .fx-stats .ag-row { background: #11111bcc; }
+.fx-hint { position: absolute; bottom: 20px; left: 0; right: 0; text-align: center; font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+.flex .x { position: absolute; top: clamp(14px, 2vw, 32px); right: clamp(14px, 2vw, 32px); display: grid; place-items: center; width: 48px; height: 48px; border: 0; border-radius: var(--r); background: var(--ground); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); cursor: pointer; }
+@media (max-width: 900px) {
+  /* A phone: the numbers under the agent, flat, and the name smaller. */
+  .fx-rig { width: 76vw; height: 58vh; margin-bottom: 28vh; }
+  .fx-stats { left: 0; right: 0; width: auto; top: calc(100% + 10px); transform: translateZ(40px); }
+  .fx-name { left: -4%; font-size: 52px; }
+  .fx-rig { margin-bottom: 34vh; height: 52vh; }
+  .fx-stats .ag-row > .overline:first-child { min-width: 0; }
+  .fx-hint { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ag-card, .ag-card.live { transform: none; transition: none; }
+  .ag-por, .ag-bar i, .fx-rig { animation: none; }
+  .fx-p { display: none; }
+}
+html.lite .fx-p { display: none; }
 
 /* ---------- Enhalation's signature motion ---------- */
 :root { --ease-spring: cubic-bezier(.34, 1.56, .64, 1); --dur-stagger: 24ms; }
@@ -472,13 +600,32 @@ html.lite .slot.hit, html.lite .today .tile.hit { translate: none; }
 .center .panel { max-width: 460px; padding: 22px 24px; color: var(--ink-muted); text-align: center; }
 
 @media (max-width: 1199px) {
-  .results { max-height: 70vh; }
-  .head { position: sticky; top: 0; z-index: var(--z-sticky); }
+  /* Stacked: today's shop belongs to the wishlist; the other sections get its room. */
+  .page:not(.on-wishlist) .margin { display: none; }
+  .page:not(.on-wishlist) { grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "console" "board"; }
+  .today { position: relative; }
+  .today .offers { grid-template-columns: repeat(4, minmax(0, 1fr)); height: clamp(104px, 19vh, 200px); flex: none; }
+  .today .tile { padding: 8px; }
+  .today .tile .nm { font-size: 12px; line-height: 16px; padding-right: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .today .tile .gn { font-size: 10px; line-height: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .today .tile .flag { display: none; }
+  .today .tile .heart { width: 28px; height: 28px; top: 2px; right: 2px; }
+  .today .tile .art { margin: 2px 0 4px; }
+  /* The countdown sits beside the heading; its bar runs along the bottom edge. */
+  .reset { position: absolute; inset: 0; padding: 18px 22px 0; box-shadow: none; display: flex; justify-content: flex-end; align-items: baseline; gap: 10px; pointer-events: none; }
+  .reset .time { font-size: 24px; }
+  .reset .bar { position: absolute; left: 0; right: 0; bottom: -1px; top: auto; height: 3px; box-shadow: none; }
+  .today .thead { padding-top: 16px; padding-bottom: 10px; }
+  .today .offers { padding-bottom: 12px; }
 }
 @media (max-width: 600px) {
+  /* Today's four are too small for names on a phone: the art and the price. */
+  .today .tile .nm { display: none; }
+  .today .tile .gn { font-size: 0; }
+  .today .tile .gn .vp { font-size: 11px; }
   /* Tabs that fit five labels in 343px: plain text, smaller, no tracking. */
   .tabs { margin: 0 14px 12px; }
-  .tabs button { flex: 1 1 auto; height: 40px; padding: 0 6px; font: 600 12px/16px Geist, sans-serif; letter-spacing: 0; text-transform: none; }
+  .tabs button { flex: 1 1 auto; height: 52px; padding: 0 6px; font: 600 12px/16px Geist, sans-serif; letter-spacing: 0; text-transform: none; }
   /* Settings: the label above, the choices full width below, wrapping when long. */
   .row-set { flex-wrap: wrap; }
   .row-set .seg { width: 100%; flex-wrap: wrap; }
@@ -495,14 +642,16 @@ html.lite .slot.hit, html.lite .today .tile.hit { translate: none; }
   .seg.lv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .seg.lv button { min-width: 0; box-shadow: inset 0 0 0 .5px var(--line-strong); }
   .page { padding: 10px; gap: 10px; }
-  .head { padding: 14px; row-gap: 12px; }
-  .logo { width: 44px; height: 44px; }
+  .head { padding: 12px 14px; column-gap: 10px; grid-template-columns: auto 1fr auto auto; }
+  .logo { width: 40px; height: 40px; }
+  h1 { font-size: 30px; }
+  .head button.field { width: 44px; height: 44px; }
+  .reset { padding: 14px 14px 0; }
+  .reset .lbl { display: none; }
+  .tabs { margin-bottom: 12px; }
   .results, .today .offers, .today .thead, .today .quiet { padding-left: 14px; padding-right: 14px; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kbd { display: none; }
-  /* On a phone the board shows a few open slots, not a long run of them. */
-  .slot.empty.more { display: none; }
-  .slot.big { grid-row: span 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .grain { animation: none; }
