@@ -597,9 +597,13 @@ function tiltCard(e) {
   const card = e.target.closest?.(".ag-card");
   for (const c of document.querySelectorAll(".ag-card.live")) if (c !== card) c.classList.remove("live"), c.removeAttribute("style-tilt"), c.style.removeProperty("--rx"), c.style.removeProperty("--ry"), c.style.removeProperty("--px"), c.style.removeProperty("--py");
   if (!card || reduced() || document.documentElement.classList.contains("lite")) return;
-  const r = card.getBoundingClientRect();
-  const px = (e.clientX - r.left) / r.width - 0.5;
-  const py = (e.clientY - r.top) / r.height - 0.5;
+  // Measured on the card's own size around its centre, not its tilted outline: the tilt must not
+  // change the numbers it is worked out from, or the card chases itself.
+  const box = card.getBoundingClientRect();
+  const w = card.offsetWidth, h = card.offsetHeight;
+  const r = { left: box.left + box.width / 2 - w / 2, top: box.top + box.height / 2 - h / 2 };
+  const px = Math.max(-0.5, Math.min(0.5, (e.clientX - r.left) / w - 0.5));
+  const py = Math.max(-0.5, Math.min(0.5, (e.clientY - r.top) / h - 0.5));
   card.classList.add("live");
   card.style.setProperty("--ry", `${px * 12}deg`);
   card.style.setProperty("--rx", `${-py * 10}deg`);
