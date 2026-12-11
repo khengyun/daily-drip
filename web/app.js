@@ -15,6 +15,8 @@ const ICON = {
   heart: (cls) => svg('<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>', `${cls} mark`),
   search: () => svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
   close: (cls = "i s") => svg('<path d="M18 6 6 18M6 6l12 12"/>', cls),
+  link: () => svg('<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>', "i s"),
+  hex: () => svg('<path d="M12 2.5 20.5 7.25v9.5L12 21.5l-8.5-4.75v-9.5Z"/><path d="M12 2.5v19M3.5 7.25l17 9.5M20.5 7.25l-17 9.5"/>', "i s"),
   plus: () => svg('<path d="M12 5v14M5 12h14"/>', "i plus"),
   play: () => svg('<polygon points="6 3 20 12 6 21 6 3"/>', "i"),
   sound: () => svg('<path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.4 18.4a9 9 0 0 0 0-12.8"/>', "i s"),
@@ -254,13 +256,185 @@ function renderBoard() {
   fitBoard();
 }
 
-/** When any tab's label doesn't fit, every tab shows only its icon (the label stays as its name and tooltip). */
-function fitTabs() {
-  const tabs = $(".tabs");
-  if (!tabs) return;
-  tabs.classList.remove("icons");
-  const cut = [...tabs.querySelectorAll("button .roll")].some((r) => r.firstElementChild.scrollWidth > r.clientWidth + 0.5);
-  tabs.classList.toggle("icons", cut);
+// ---------- the picker: one long button opens the six sections as the wedges of a hexagon; search sits in the middle ----------
+
+const navName = (k) => T[`nav${k[0].toUpperCase()}${k.slice(1)}`];
+const PICK_KEY = "g";
+/** The middle's short name. */
+const FIND_WORD = () => T.navSearch;
+/** The finder's opener, set when the shell is built (the middle of the hexagon opens search). */
+let findFrom = null;
+
+function switchHtml() {
+  return `<button class="switch" data-pick aria-haspopup="dialog" aria-expanded="false"><span class="sw-now"></span><span class="kbd" aria-hidden="true">${PICK_KEY.toUpperCase()}</span>${ICON.hex()}</button>`;
+}
+function pickerHtml() {
+  return `<div class="picker" id="picker" role="dialog" aria-modal="true" aria-label="sections" hidden>
+      <div class="scrim" data-pick-shut></div>
+      <div class="hex-scene"><div class="hex-tilt"><div class="picker-box"><nav class="hex" aria-label="sections"></nav></div></div></div>
+    </div>`;
+}
+
+/** A flat-top hexagon filling its box (the box is 2R wide and √3R tall), in percent of the box. */
+const HEX_Y = 100 / Math.sqrt(3);
+const hexPt = (deg, r = 1) => [50 + 50 * r * Math.cos((deg * Math.PI) / 180), 50 + HEX_Y * r * Math.sin((deg * Math.PI) / 180)];
+const pctPts = (pts) => pts.map(([x, y]) => `${x.toFixed(2)}% ${y.toFixed(2)}%`).join(", ");
+const svgPts = (pts) => pts.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+
+/** One wedge or the hub: a blurred glass face clipped to its shape, a hairline drawn over it, its icon and name. */
+function hexPiece({ cls, attrs, pts, rim, mark, style = "" }) {
+  return `<div class="${cls}" role="button" tabindex="0" ${attrs} style="--clip:polygon(${pctPts(pts)});${style}">
+      <span class="face"></span>
+      <svg class="line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon points="${svgPts(pts)}"/>${rim ? `<line class="rim" x1="${rim[0][0].toFixed(2)}" y1="${rim[0][1].toFixed(2)}" x2="${rim[1][0].toFixed(2)}" y2="${rim[1][1].toFixed(2)}"/>` : ""}</svg>
+      ${mark}</div>`;
+}
+
+/** Builds the hexagon: six wedges (a 4px gap between them comes from drawing each a little smaller), search in the middle. */
+function buildHex() {
+  const nav = $(".hex");
+  if (!nav) return;
+  const W = nav.offsetWidth || 500;
+  const shrink = 1 - 8 / W; // ≈ 4px each side
+  const wedges = SECTIONS.map((k, i) => {
+    const a0 = 240 + i * 60, a1 = a0 + 60, mid = a0 + 30;
+    const corners = [[50, 50], hexPt(a0), hexPt(a1)];
+    const c = [(corners[0][0] + corners[1][0] + corners[2][0]) / 3, (corners[0][1] + corners[1][1] + corners[2][1]) / 3];
+    const pts = corners.map(([x, y]) => [c[0] + (x - c[0]) * shrink, c[1] + (y - c[1]) * shrink]);
+    const [lx, ly] = hexPt(mid, 0.62);
+    return hexPiece({
+      cls: "slice",
+      attrs: `data-pick-section="${k}" data-i="${i}" aria-label="${esc(navName(k))}" aria-current="${k === section}"`,
+      pts,
+      rim: [pts[1], pts[2]],
+      style: `--dx:${Math.cos((mid * Math.PI) / 180).toFixed(3)};--dy:${Math.sin((mid * Math.PI) / 180).toFixed(3)};--ga:${mid + 90}deg;--i:${i}`,
+      mark: `<span class="mark" style="left:${lx.toFixed(2)}%;top:${ly.toFixed(2)}%">${ICON[k]()}<b>${esc(navName(k))}</b></span>`,
+    });
+  }).join("");
+  const hub = hexPiece({
+    cls: "hub",
+    attrs: `data-pick-find aria-label="${esc(T.actSearch)}"`,
+    pts: Array.from({ length: 6 }, (_, i) => hexPt(i * 60, 0.3)),
+    style: "--i:6",
+    mark: `<span class="mark">${ICON.search()}<b>${esc(FIND_WORD())}</b></span>`,
+  });
+  nav.innerHTML = wedges + hub;
+  sizeHex();
+}
+
+/** Type and icons follow the hexagon's size. */
+function sizeHex() {
+  const nav = $(".hex");
+  if (!nav?.offsetWidth) return;
+  const R = nav.offsetWidth / 2;
+  nav.style.setProperty("--fs", `${Math.max(9.5, Math.min(13, R / 21)).toFixed(1)}px`);
+  nav.style.setProperty("--is", `${Math.max(18, Math.min(28, R / 10)).toFixed(1)}px`);
+}
+
+/** The long button names the current section; the picker's wedge for it is lit. */
+function updateHex() {
+  const now = $(".switch .sw-now");
+  if (now) now.innerHTML = `${ICON[section]()}<span>${esc(navName(section))}</span>`;
+  $(".switch")?.setAttribute("aria-label", navName(section));
+  for (const g of document.querySelectorAll(".hex .slice")) g.setAttribute("aria-current", String(g.dataset.pickSection === section));
+}
+
+const hex = { closing: 0 };
+const picking = () => $("#picker")?.hidden === false;
+const calmHex = () => reduced() || document.documentElement.classList.contains("lite");
+
+function openPicker() {
+  const picker = $("#picker");
+  if (!picker || picking()) return;
+  clearTimeout(hex.closing);
+  picker.classList.remove("out");
+  picker.hidden = false;
+  $(".switch")?.setAttribute("aria-expanded", "true");
+  buildHex();
+  $(`.hex .slice[data-pick-section="${section}"]`)?.focus({ preventScroll: true });
+}
+function shutPicker(then, refocus = true) {
+  const picker = $("#picker");
+  if (!picker || !picking()) return;
+  $(".switch")?.setAttribute("aria-expanded", "false");
+  if (refocus) $(".switch")?.focus({ preventScroll: true });
+  const done = () => { picker.hidden = true; picker.classList.remove("out"); $(".hex-tilt")?.style.removeProperty("--rx"); $(".hex-tilt")?.style.removeProperty("--ry"); then?.(); };
+  if (reduced()) return done();
+  picker.classList.add("out");
+  hex.closing = setTimeout(done, 150);
+}
+/** A wedge picked: it presses in for a moment, the picker closes, then the section opens (with its wipe). */
+function pickSection(g) {
+  const k = g.dataset.pickSection;
+  for (const s of document.querySelectorAll(".hex .slice")) s.setAttribute("aria-current", String(s === g));
+  if (reduced()) return shutPicker(() => go(k));
+  g.classList.add("pressed");
+  setTimeout(() => shutPicker(() => go(k)), 140);
+}
+/** The middle: the picker gives way to the finder. */
+function pickFind() {
+  shutPicker(() => findFrom?.($(".switch")), false);
+}
+
+/** The hexagon leans a few degrees toward the pointer, measured on the scene (which never moves), so it can't feed back. */
+function leanHex(e) {
+  const scene = $(".hex-scene"), tilt = $(".hex-tilt");
+  if (!scene || !tilt || calmHex() || $("#picker")?.classList.contains("out")) return;
+  const r = scene.getBoundingClientRect();
+  const px = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2));
+  const py = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height - 0.5) * 2));
+  tilt.style.setProperty("--ry", `${(px * 4).toFixed(2)}deg`);
+  tilt.style.setProperty("--rx", `${(-py * 4).toFixed(2)}deg`);
+}
+
+/** In the picker: arrows walk the ring, Enter and Space pick, Esc closes, Tab goes wedges → search and stays inside. */
+function pickerKeys(e) {
+  if (e.key === "Escape") {
+    e.stopPropagation();
+    return shutPicker();
+  }
+  if (e.key === "Tab") {
+    const stops = [...document.querySelectorAll("#picker .slice, #picker .hub")];
+    const at = stops.indexOf(document.activeElement);
+    e.preventDefault();
+    return void stops[(at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length]?.focus();
+  }
+  if ((e.key === "Enter" || e.key === " ") && e.target.closest?.(".hex .slice, .hex .hub")) {
+    e.preventDefault();
+    const b = e.target.closest(".hex .slice, .hex .hub");
+    return void (b.classList.contains("hub") ? pickFind() : pickSection(b));
+  }
+  const g = e.target.closest?.(".hex .slice");
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!g || !step) return;
+  e.preventDefault();
+  const n = SECTIONS.length;
+  $(`.hex .slice[data-i="${(Number(g.dataset.i) + step + n) % n}"]`)?.focus();
+}
+
+function wirePicker(openFinder) {
+  const picker = $("#picker");
+  if (!picker) return;
+  findFrom = openFinder;
+  updateHex();
+  new ResizeObserver(() => { if (picking()) buildHex(); }).observe($(".hex"));
+  picker.addEventListener("keydown", pickerKeys);
+  picker.addEventListener("pointermove", leanHex, { passive: true });
+  picker.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (e.target.closest(".hub")) return pickFind();
+    const g = e.target.closest(".slice");
+    if (g) return pickSection(g);
+    // Anywhere else closes it: the scrim, and the empty corners around the hexagon.
+    shutPicker();
+  });
+  $(".switch").addEventListener("click", (e) => { e.stopPropagation(); openPicker(); });
+  // "G" opens it from anywhere (not while typing, and not over the finder or a skin's stage).
+  document.addEventListener("keydown", (e) => {
+    if (e.key.toLowerCase() !== PICK_KEY || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.("input, textarea")) return;
+    if (picking() || $("#finder")?.hidden === false || document.documentElement.classList.contains("staged")) return;
+    e.preventDefault();
+    openPicker();
+  });
 }
 
 /** Sizes the board to the space it has, so the page never scrolls: picks the column count that gives the
@@ -309,6 +483,7 @@ function render() {
   renderToday();
   renderResults();
   renderSection();
+  updateHex();
 }
 
 // ---------- sections ----------
@@ -345,7 +520,7 @@ function go(name) {
   const before = section;
   section = SECTIONS.includes(name) ? name : "wishlist";
   if (location.hash !== `#/${section}`) history.replaceState(null, "", `#/${section}`);
-  for (const b of document.querySelectorAll(".tabs button")) b.setAttribute("aria-current", String(b.dataset.section === section));
+  updateHex();
   $("#board").hidden = section !== "wishlist";
   $("#view").hidden = section === "wishlist";
   $(".page")?.classList.toggle("on-wishlist", section === "wishlist");
@@ -531,10 +706,160 @@ function agentsHtml(board) {
   </div>`;
 }
 
-/** Show off: the agent on a stage that turns under the pointer, its layers at different depths. */
+/** The words for flex sharing (the strings table; the brand stays as it is). */
+const W_FLEX = {
+  share: () => T.flexShare,
+  copied: () => T.flexCopied,
+  turnOn: () => T.flexTurnOn,
+  setShare: () => T.setShare,
+  setShareHint: () => T.setShareHint,
+  setShareNoName: () => T.setShareNoName,
+  copy: () => T.flexCopy,
+  notShared: () => T.flexNotShared,
+  own: () => "daily-drip",
+};
+
+// ---------- the flex stage's sound (removable as a block): the agent's voice line (the Fandom wiki's select
+// line, found at catalog build), else a short reveal made in the browser (no file); the ring pulses with it ----------
+
+const W_SOUND = { play: () => T.flexPlay };
+let flexAudio = null;
+/** A reveal, about 1.5s: a filtered noise swell rising into a three-note chime. Returns its output and end. */
+function revealSting(ctx) {
+  const out = ctx.createGain();
+  out.gain.value = 0.6;
+  const t = ctx.currentTime;
+  const len = Math.floor(ctx.sampleRate * 1.2);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  const noise = ctx.createBufferSource();
+  noise.buffer = buf;
+  const band = ctx.createBiquadFilter();
+  band.type = "bandpass";
+  band.Q.value = 1.2;
+  band.frequency.setValueAtTime(300, t);
+  band.frequency.exponentialRampToValueAtTime(3200, t + 0.5);
+  const swell = ctx.createGain();
+  swell.gain.setValueAtTime(0.0001, t);
+  swell.gain.exponentialRampToValueAtTime(0.35, t + 0.45);
+  swell.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+  noise.connect(band).connect(swell).connect(out);
+  noise.start(t);
+  noise.stop(t + 1.2);
+  for (const [f, at] of [[659.25, 0.42], [987.77, 0.5], [1318.5, 0.58]]) {
+    const o = ctx.createOscillator();
+    o.type = "triangle";
+    o.frequency.value = f;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t + at);
+    g.gain.exponentialRampToValueAtTime(0.22, t + at + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + at + 1);
+    o.connect(g).connect(out);
+    o.start(t + at);
+    o.stop(t + at + 1.05);
+  }
+  return { out, end: t + 1.7 };
+}
+/** Voice lines, fetched once each. The wiki's host refuses requests without a referrer (and this page sends
+ *  none), so this one request sends the page's origin only; the file is decoded and played through Web Audio. */
+const flexVoices = new Map();
+function loadVoice(ctx, url) {
+  if (!flexVoices.has(url)) {
+    const loading = fetch(url, { mode: "cors", credentials: "omit", referrerPolicy: "origin" })
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`voice ${r.status}`))))
+      .then((bytes) => ctx.decodeAudioData(bytes));
+    loading.catch(() => flexVoices.delete(url));
+    flexVoices.set(url, loading);
+  }
+  return flexVoices.get(url);
+}
+/** Adds the speaker button to a flex stage; plays at once when `auto` (opened by a click, sound on). Returns stop.
+ *  The agent's voice line when there is one and it loads; otherwise the short reveal. The ring follows the level. */
+function flexSound(el, a, { auto = false } = {}) {
+  const btn = document.createElement("button");
+  btn.className = "fx-sound";
+  btn.setAttribute("aria-label", W_SOUND.play());
+  btn.innerHTML = `${ICON.sound()}<span>${esc(W_SOUND.play())}</span>`;
+  el.append(btn);
+  const calm = reduced() || document.documentElement.classList.contains("lite");
+  let source = null, raf = 0, run = 0;
+  const level = (v) => el.style.setProperty("--pulse", v.toFixed(3));
+  const stop = () => {
+    run++;
+    cancelAnimationFrame(raf);
+    try { source?.stop(); } catch {}
+    source = null;
+    el.classList.remove("sounding");
+    level(0);
+  };
+  const play = async () => {
+    stop();
+    const mine = run;
+    try {
+      flexAudio ??= new AudioContext();
+      if (flexAudio.state === "suspended") await flexAudio.resume();
+    } catch {
+      btn.hidden = true;
+      return;
+    }
+    let out, end;
+    let why = "no voice line for this agent";
+    const voice = a.voice ? await loadVoice(flexAudio, a.voice).catch((err) => ((why = `voice failed: ${err?.message ?? err}`), null)) : null;
+    if (mine !== run) return;
+    console.info(`[daily-drip] flex sound: ${voice ? `${a.name}'s voice (${decodeURIComponent(a.voice.split("/images/")[1]?.split("/revision")[0] ?? a.voice)})` : `the chime (${why})`}`);
+    if (voice) {
+      source = flexAudio.createBufferSource();
+      source.buffer = voice;
+      out = flexAudio.createGain();
+      out.gain.value = 0.6;
+      source.connect(out);
+      source.start();
+      end = flexAudio.currentTime + voice.duration + 0.05;
+    } else ({ out, end } = revealSting(flexAudio));
+    const meter = flexAudio.createAnalyser();
+    meter.fftSize = 256;
+    out.connect(meter).connect(flexAudio.destination);
+    const wave = new Uint8Array(meter.frequencyBinCount);
+    el.classList.add("sounding");
+    const tick = () => {
+      if (mine !== run) return;
+      meter.getByteTimeDomainData(wave);
+      let peak = 0;
+      for (const v of wave) peak = Math.max(peak, Math.abs(v - 128));
+      if (!calm) level(Math.min(1, peak / 48));
+      if (flexAudio.currentTime < end) raf = requestAnimationFrame(tick);
+      else stop();
+    };
+    raf = requestAnimationFrame(tick);
+  };
+  btn.addEventListener("click", (e) => { e.stopPropagation(); void play(); });
+  if (auto) void play();
+  return stop;
+}
+
+/** Show off: one of your agents on the stage (from the agents page). */
 function openFlex(id) {
   const a = agentBoardData?.agents.find((x) => x.id === id);
   if (!a || $(".flex")) return;
+  flexStage(a, { share: agentBoardData.share ?? null });
+}
+
+/** A shared flex, opened from /?flex=Name-TAG: no sign-in, only the stage, and a way back to daily-drip. */
+async function publicFlexPage(id) {
+  // Revalidated every time: proxies may keep it 5 minutes, this browser shouldn't show a stale flex.
+  const res = await fetch(`/api/flex?id=${encodeURIComponent(id)}`, { cache: "no-cache" }).catch(() => null);
+  const f = res?.ok ? await res.json().catch(() => null) : null;
+  if (!f?.agent) return center(W_FLEX.notShared());
+  document.title = `${f.riotName} · daily-drip`;
+  app.className = "";
+  app.innerHTML = "";
+  flexStage({ ...f.agent, stats: f.stats }, { open: f.riotName });
+}
+
+/** The agent on a stage that turns under the pointer, its layers at different depths.
+ *  `share`: the viewer's own sharing state (adds a Share button); `open`: a public page for this Riot ID (no close). */
+function flexStage(a, { share = null, open = null } = {}) {
   const s = a.stats;
   const tile = (v, label) => `<div class="ag-s"><b>${v}</b>${esc(label)}</div>`;
   const el = document.createElement("div");
@@ -547,22 +872,25 @@ function openFlex(id) {
     <div class="fx-rig"><div class="fx-word" style="background-image:url('${esc(a.background)}')"></div><div class="fx-ring"></div>
       <img class="fx-ghost" alt="" src="${esc(a.portrait)}"><img class="fx-por" alt="" src="${esc(a.portrait)}">
       ${Array.from({ length: 22 }, (_, i) => `<i class="fx-p" style="left:${(i * 37) % 90 + 5}%;--x:${((i * 53) % 80) - 40}px;--z:${((i * 71) % 300) - 150}px;animation-duration:${3 + (i % 5)}s;animation-delay:-${i % 6}s"></i>`).join("")}
-      <div class="fx-name"><small>${esc([a.role, s ? `${s.games} ${T.agGames}` : null].filter(Boolean).join(" · "))}</small>${esc(a.name)}</div>
+      <div class="fx-name"><small>${esc([open, a.role, s ? `${s.games} ${T.agGames}` : null].filter(Boolean).join(" · "))}</small>${esc(a.name)}</div>
       ${s ? `<div class="fx-stats"><div class="ag-grid">${tile(pct(s.winRate), T.agWin)}${tile(num(s.kd, 2), T.agKd)}${tile(num(s.acs), T.agAcs)}${tile(`${num(s.hs)}%`, T.agHs)}${tile(num(s.adr), T.agAdr)}${tile(s.wins, T.agWins)}</div>
         ${s.bestMap ? `<div class="ag-row"><span class="overline">${esc(T.agBestMap)}</span><b>${esc(s.bestMap.name)}</b><span class="overline">${pct(s.bestMap.winRate)}</span></div>` : ""}
         <div class="ag-row"><span class="overline">${esc(fill(T.agForm, { n: s.form.length }))}</span><span class="ag-form">${s.form.map((r) => `<i class="${r}">${r.toUpperCase()}</i>`).join("")}</span></div></div>` : ""}
     </div>
     <div class="fx-hint">${esc(T.agDrag)}</div>
-    <button class="x" aria-label="${esc(T.stageClose)}">${ICON.close("i")}</button>`;
+    ${open ? `<a class="fx-mark" href="/"><img alt="" src="/logo.png">${esc(W_FLEX.own())}</a>` : `<button class="x" aria-label="${esc(T.stageClose)}">${ICON.close("i")}</button>`}
+    ${share ? `<button class="fx-share">${ICON.link()}<span>${esc(W_FLEX.share())}</span></button>` : ""}`;
   document.body.append(el);
   document.documentElement.classList.add("staged");
+  // Sound: plays by itself when opened from the app with sound on; a shared page waits for the button (autoplay rules).
+  const stopSound = flexSound(el, a, { auto: !open && localStorage.getItem("daily-drip.sound") === "on" });
   const rig = $(".fx-rig", el);
   const calm = reduced();
   let ry = calm ? 0 : -16, rx = 3, drag = null, idle = 0, raf = 0;
   const set = () => rig.style.setProperty("transform", `rotateY(${ry}deg) rotateX(${rx}deg)`);
   set();
   el.addEventListener("pointerdown", (e) => {
-    if (calm || e.target.closest(".x")) return;
+    if (calm || e.target.closest(".x, .fx-share, .fx-mark, .fx-sound")) return;
     drag = { x: e.clientX, y: e.clientY, ry, rx };
     el.setPointerCapture(e.pointerId);
   });
@@ -581,11 +909,18 @@ function openFlex(id) {
   if (!calm && !document.documentElement.classList.contains("lite")) raf = requestAnimationFrame(loop);
   const close = () => {
     cancelAnimationFrame(raf);
+    stopSound();
     removeEventListener("keydown", onKey);
     document.documentElement.classList.remove("staged");
     el.classList.add("out");
     setTimeout(() => el.remove(), calm ? 0 : 150);
   };
+  $(".fx-share", el)?.addEventListener("click", async () => {
+    if (!share?.on || !share.url) return toast(W_FLEX.turnOn(), true);
+    const ok = await navigator.clipboard?.writeText(share.url).then(() => true, () => false);
+    toast(ok ? W_FLEX.copied() : share.url);
+  });
+  if (open) return void $(".fx-mark", el)?.focus();
   const onKey = (e) => e.key === "Escape" && close();
   addEventListener("keydown", onKey);
   $(".x", el).addEventListener("click", close);
@@ -622,6 +957,9 @@ function settingsHtml(s) {
       ${recap ? seg("recap", recap.enabled ? "on" : "off", [["on", T.setOn], ["off", T.setOff]]) : `<button class="btn" data-set="on">${roll(T.setJoin)}</button>`}</section>
       ${recap ? `<section class="panel row-set"><div><div class="label">${esc(T.setTrigger)}</div></div>${seg("trigger", recap.trigger, [["presence", T.setPresence], ["poll", T.setPoll]])}</section>
       <section class="panel row-set"><div></div><button class="btn danger" data-set="leave">${roll(T.setLeave)}</button></section>` : ""}` : `<section class="panel row-set"><div class="hint">${esc(T.actRecapsOff)}</div></section>`}
+    ${s.share ? `<section class="panel row-set"><div><div class="label">${esc(W_FLEX.setShare())}</div><div class="hint">${esc(s.share.known ? W_FLEX.setShareHint() : W_FLEX.setShareNoName())}</div>
+      ${s.share.url ? `<div class="share-url"><code>${esc(s.share.url)}</code><button class="btn" data-copy="${esc(s.share.url)}">${roll(W_FLEX.copy())}</button></div>` : ""}</div>
+      ${seg("share", s.share.on ? "share-on" : "share-off", [["share-on", T.setOn], ["share-off", T.setOff]])}</section>` : ""}
   </div>`;
 }
 
@@ -629,6 +967,8 @@ async function setting(action) {
   try {
     const { body } = await api("/api/settings", { method: "POST", body: JSON.stringify({ action }) });
     cache.settings = Promise.resolve(body);
+    // The agents page carries the share link too (for the stage's Share button).
+    if (action.startsWith("share")) delete cache.agents;
     $("#view").innerHTML = settingsHtml(body);
     toast(body.message);
   } catch (err) {
@@ -756,8 +1096,8 @@ function pointerMotion() {
       const name = el?.querySelector("[data-open]")?.dataset.open ?? el?.dataset.open;
       if (name) warmTimer = setTimeout(() => prewarm(byName.get(fold(name))), 220);
     }
-    const item = e.target.closest?.(".tabs button, .seg button, .who button");
-    for (const group of document.querySelectorAll(".tabs, .seg, .who")) {
+    const item = e.target.closest?.(".seg button, .who button");
+    for (const group of document.querySelectorAll(".seg, .who")) {
       const pill = group.querySelector(":scope > .pill");
       if (!pill) continue;
       if (item && group.contains(item)) {
@@ -1412,12 +1752,12 @@ function shell() {
         <img class="logo" src="/logo.png" alt="">
         <h1>daily-drip</h1>
         <div class="count"></div>
-        <button class="field" data-find aria-haspopup="dialog" aria-label="${esc(T.actSearch)}" title="${esc(T.actSearch)} (/)">${ICON.search()}<span class="ph">${esc(T.actSearch)}</span><span class="kbd" aria-hidden="true">/</span></button>
       </div>
-      <nav class="tabs" aria-label="sections"><i class="pill" aria-hidden="true"></i>${SECTIONS.map((k) => `<button data-section="${k}" title="${esc(T[`nav${k[0].toUpperCase()}${k.slice(1)}`])}">${ICON[k]()}${roll(T[`nav${k[0].toUpperCase()}${k.slice(1)}`])}</button>`).join("")}</nav>
+      ${switchHtml()}
     </section>
     <section class="margin"><div class="today panel"><div id="today"></div><div class="reset"><span class="lbl"></span><span class="time"></span><div class="bar"><i></i></div></div></div></section>
     <section class="board-wrap"><div class="board" id="board"></div><div class="view" id="view" hidden></div></section>
+    ${pickerHtml()}
     <div class="finder" id="finder" role="dialog" aria-modal="true" aria-label="${esc(T.actSearch)}" hidden>
       <div class="scrim" data-shut></div>
       <div class="finder-box panel">
@@ -1494,6 +1834,8 @@ function shell() {
       agentPick = pickAgent.dataset.agent;
       return renderSection();
     }
+    const copy = e.target.closest("[data-copy]");
+    if (copy) return void navigator.clipboard?.writeText(copy.dataset.copy).then(() => toast(W_FLEX.copied()), () => toast(copy.dataset.copy));
     const flex = e.target.closest("[data-flex]");
     if (flex) return void openFlex(flex.dataset.flex);
     const find = e.target.closest("[data-find]");
@@ -1524,8 +1866,7 @@ function shell() {
   new ResizeObserver(() => fitBoard()).observe($(".board-wrap"));
   app.addEventListener("pointermove", tiltCard, { passive: true });
   app.addEventListener("pointerleave", tiltCard);
-  new ResizeObserver(() => fitTabs()).observe($(".tabs"));
-  document.fonts?.ready.then(fitTabs);
+  wirePicker(openFinder);
 }
 
 /** The added skin's art flies from the tile that was tapped into its new slot. */
@@ -1592,6 +1933,9 @@ async function main() {
     T = (await api("/api/strings")).body;
     document.title = `daily-drip · ${T.actTitle}`;
     center(T.actLoading);
+    // A shared flex (/?flex=Name-TAG) needs no sign-in and shows nothing but that stage.
+    const flexOf = new URLSearchParams(location.search).get("flex");
+    if (flexOf) return void (await publicFlexPage(flexOf));
     // A fresh link (after "#") is traded once for a session; the "#" part is then wiped from the address.
     // Only a link token ("l.…") is a sign-in; "#/stats" and the like are sections.
     const hash = decodeURIComponent(location.hash.slice(1));

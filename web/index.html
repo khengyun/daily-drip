@@ -102,10 +102,6 @@ h1 { margin: 0; font: 800 clamp(40px, 3.4vw, 80px)/.9 "Bricolage Grotesque", Gei
 .field input::placeholder { color: var(--ink-muted); }
 button.field { width: 100%; border: 0; text-align: left; cursor: pointer; font: inherit; color: var(--ink-muted); }
 button.field:hover { box-shadow: inset 0 0 0 1px var(--accent); color: var(--ink); }
-/* In the console, search is a magnifier button in the heading row; the field itself lives in the finder. */
-.head { grid-template-columns: auto 1fr auto auto; }
-.head button.field { grid-column: auto; width: 56px; height: 56px; padding: 0; justify-content: center; color: var(--ink); }
-.head button.field .ph, .head button.field .kbd { display: none; }
 .field .ph { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 18px/24px Geist, sans-serif; }
 .field input:focus-visible { box-shadow: none; }
 .field input::-webkit-search-cancel-button { display: none; }
@@ -245,18 +241,6 @@ button.field:hover { box-shadow: inset 0 0 0 1px var(--accent); color: var(--ink
 
 
 /* ---------- sections ---------- */
-.tabs { display: flex; gap: 0; margin: 0 22px 14px; box-shadow: inset 0 0 0 1px var(--line); }
-.tabs button { flex: 1; min-width: 0; height: 42px; padding: 0 8px; border: 0; border-radius: 0; background: none; color: var(--ink-muted); font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background var(--dur-hover) var(--ease-out-expo), color var(--dur-hover) var(--ease-out-expo); }
-/* Each tab: its icon above its label. */
-.tabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 58px; padding: 0 4px; letter-spacing: .02em; }
-.tabs button > .roll { max-width: 100%; }
-.tabs button svg.i { width: 18px; height: 18px; }
-.tabs.icons button { height: 46px; }
-.tabs.icons button > .roll { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.tabs.icons button svg.i { width: 20px; height: 20px; }
-.tabs button + button { box-shadow: inset 1px 0 0 var(--line); }
-.tabs button:hover { background: var(--surface); color: var(--ink); }
-.tabs button[aria-current="true"] { background: var(--ink); color: var(--ground-deep); }
 .view[hidden], .board[hidden] { display: none; }
 .view { display: flex; flex-direction: column; gap: var(--gap); }
 /* The other sections scroll inside the board's area; the page itself never does. */
@@ -319,6 +303,87 @@ button.field:hover { box-shadow: inset 0 0 0 1px var(--accent); color: var(--ink
 .btn:hover { background: #45475a; }
 .btn.danger { color: var(--danger); background: none; box-shadow: inset 0 0 0 1px #f38ba866; }
 
+
+/* ---------- the switch: one long button naming the current section; it opens the picker ---------- */
+.switch { display: flex; align-items: center; gap: 12px; margin: 0 22px 18px; height: 56px; padding: 0 16px; border: 0; border-radius: 0; background: var(--ground-deep); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); cursor: pointer; text-align: left;
+  transition: background var(--dur-hover) var(--ease-out-expo), box-shadow var(--dur-hover) var(--ease-out-expo), scale var(--dur-press) linear; }
+.switch .sw-now { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; font: 600 13px/16px "Geist Mono", monospace; letter-spacing: .1em; text-transform: uppercase; }
+.switch .sw-now span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switch .sw-now svg.i { width: 20px; height: 20px; color: var(--halo-2); }
+.switch > svg.i { color: var(--ink-muted); transition: rotate var(--dur-slide) var(--ease-spring), color var(--dur-hover) var(--ease-out-expo); }
+.switch .kbd { font: 600 11px/1 "Geist Mono", monospace; color: var(--ink-muted); padding: 4px 6px; box-shadow: inset 0 0 0 1px var(--line); }
+.switch:hover { background: var(--surface); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--halo-2) 55%, var(--line-strong)); }
+.switch:hover > svg.i { color: var(--ink); rotate: 60deg; }
+.switch:active { scale: .98; }
+.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: none) { .switch .kbd { display: none; } }
+
+/* ---------- the picker: the sections as the wedges of a hexagon, search in the middle ---------- */
+.picker { position: fixed; inset: 0; z-index: 21; display: grid; place-items: center; padding: 16px; overflow: hidden; }
+.picker[hidden] { display: none; }
+.picker .scrim { position: absolute; inset: 0; background: #11111bd9; animation: fade var(--dur-enter) var(--ease-out-expo) both; }
+.picker.out .scrim { animation: fade var(--dur-exit) var(--ease-exit) reverse both; }
+.hex-scene { position: relative; perspective: 1400px; }
+.hex-tilt { transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform var(--dur-slide) var(--ease-out-expo); }
+.picker-box { position: relative; animation: hex-in var(--dur-slide) var(--ease-spring) both; }
+@keyframes hex-in { from { opacity: 0; scale: .92; } }
+.picker.out .picker-box { animation: hex-out var(--dur-exit) var(--ease-exit) both; }
+@keyframes hex-out { to { opacity: 0; scale: .96; } }
+/* The hexagon's own box: 2R wide, √3R tall. */
+.hex { position: relative; width: min(560px, 64vmin * 1.155, 92vw); aspect-ratio: 2 / 1.7320508; filter: drop-shadow(0 30px 50px #08080db3); }
+@media (max-width: 600px) { .hex { width: 92vw; } }
+
+.hex .slice, .hex .hub { position: absolute; inset: 0; pointer-events: none; outline: none; cursor: pointer; color: var(--ink-muted); transform-origin: 50% 50%;
+  translate: calc(var(--dx, 0) * var(--out, 0px)) calc(var(--dy, 0) * var(--out, 0px)); scale: var(--grow, 1);
+  transition: translate var(--dur-hover) var(--ease-out-expo), scale var(--dur-hover) var(--ease-out-expo), opacity var(--dur-hover) var(--ease-out-expo), color var(--dur-hover) var(--ease-out-expo);
+  animation: wedge-in var(--dur-slide) var(--ease-out-expo) backwards; animation-delay: calc(60ms + var(--i, 0) * var(--dur-stagger)); }
+@keyframes wedge-in { from { opacity: 0; scale: .9; } }
+/* Glass: the panel's surface, see-through and blurred, clipped to the wedge. */
+.hex .face { position: absolute; inset: 0; clip-path: var(--clip); pointer-events: auto; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  background: linear-gradient(var(--ga, 180deg), #1e1e2ee6 30%, #313244e6); transition: background var(--dur-hover) var(--ease-out-expo); }
+.hex .line { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.hex .line polygon { fill: none; stroke: #cdd6f42e; stroke-width: 1; vector-effect: non-scaling-stroke; stroke-linejoin: round; transition: stroke var(--dur-hover) var(--ease-out-expo); }
+.hex .line .rim { stroke: #cdd6f433; stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linecap: round; transition: stroke var(--dur-hover) var(--ease-out-expo), stroke-width var(--dur-hover) var(--ease-out-expo); }
+.hex .mark { position: absolute; display: flex; flex-direction: column; align-items: center; gap: calc(var(--fs, 11px) * .55); translate: -50% -50%; pointer-events: none;
+  font: 600 var(--fs, 11px)/1 "Geist Mono", monospace; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap;
+  transition: scale var(--dur-hover) var(--ease-out-expo), translate var(--dur-hover) var(--ease-out-expo); }
+.hex .mark svg.i { width: var(--is, 22px); height: var(--is, 22px); transition: scale var(--dur-hover) var(--ease-out-expo), translate var(--dur-hover) var(--ease-out-expo); }
+.hex .mark b { font-weight: 600; }
+
+/* Hover or keyboard focus: the wedge grows out from the middle, its outer edge lights up, its icon pops; the others step back. */
+.hex .slice:is(:hover, :focus-visible) { --grow: 1.06; --out: 7px; color: var(--ink);
+  transition: translate var(--dur-slide) var(--ease-spring), scale var(--dur-slide) var(--ease-spring), opacity var(--dur-hover) var(--ease-out-expo), color var(--dur-hover) var(--ease-out-expo); }
+.hex .slice:is(:hover, :focus-visible) .face { background: linear-gradient(var(--ga), #313244f0 25%, color-mix(in oklab, #45475a 70%, var(--halo-3) 30%)); }
+.hex .slice:is(:hover, :focus-visible) .line polygon { stroke: #cdd6f45c; }
+.hex .slice:is(:hover, :focus-visible) .line .rim { stroke: var(--halo-2); stroke-width: 3; filter: drop-shadow(0 0 4px var(--halo-2)); }
+.hex .slice:is(:hover, :focus-visible) .mark svg.i { scale: 1.15; translate: 0 -2px; }
+.hex:has(.slice:is(:hover, :focus-visible)) .slice:not(:hover):not(:focus-visible) { opacity: .75; }
+.hex .slice.pressed { --grow: .98; --out: 2px; transition: translate var(--dur-press) var(--ease-press), scale var(--dur-press) var(--ease-press); }
+/* The current section: lit with the halo. */
+.hex .slice[aria-current="true"] { color: var(--on-halo); }
+.hex .slice[aria-current="true"] .face { background: linear-gradient(var(--ga), var(--halo-1), var(--halo-2)); }
+.hex .slice[aria-current="true"] .line polygon { stroke: #ffffff59; }
+.hex .slice[aria-current="true"] .line .rim { stroke: none; }
+.hex .slice[aria-current="true"]:is(:hover, :focus-visible) { color: var(--on-halo); }
+.hex .slice[aria-current="true"]:is(:hover, :focus-visible) .face { background: linear-gradient(var(--ga), var(--halo-1), var(--halo-2)); filter: brightness(1.06); }
+/* The middle: search. */
+.hex .hub .face { background: #11111bf0; }
+.hex .hub .line polygon { stroke: #cdd6f44d; }
+.hex .hub .mark { left: 50%; top: 50%; }
+.hex .hub .mark svg.i { width: calc(var(--is, 22px) * .9); height: calc(var(--is, 22px) * .9); }
+.hex .hub:is(:hover, :focus-visible) { --grow: 1.08; color: var(--ink); transition: scale var(--dur-slide) var(--ease-spring), color var(--dur-hover) var(--ease-out-expo); }
+.hex .hub:is(:hover, :focus-visible) .face { background: var(--surface); }
+.hex .hub:is(:hover, :focus-visible) .line polygon { stroke: var(--accent); }
+.hex .hub:is(:hover, :focus-visible) .mark svg.i { scale: 1.15; }
+.hex .hub:active { --grow: .97; transition: scale var(--dur-press) var(--ease-press); }
+
+html.lite .hex-tilt { transform: none; }
+html.lite .hex .face { -webkit-backdrop-filter: none; backdrop-filter: none; background: linear-gradient(var(--ga, 180deg), #1e1e2e 30%, #313244); }
+@media (prefers-reduced-motion: reduce) {
+  .hex-tilt { transform: none; }
+  .picker-box, .picker.out .picker-box, .hex .slice, .hex .hub { animation: fade var(--dur-enter) linear both; animation-delay: 0ms; }
+  .hex .slice, .hex .hub, .hex .mark, .hex .mark svg.i, .hex .face { transition: none; }
+}
 
 /* ---------- agents: the #1 agent's card, its numbers, every agent owned ---------- */
 .agents { display: grid; grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr); gap: var(--gap); height: 100%; min-height: 0; }
@@ -400,6 +465,22 @@ button.field:hover { box-shadow: inset 0 0 0 1px var(--accent); color: var(--ink
 .fx-stats { left: calc(100% + 16px); top: 20%; width: 340px; transform: translateZ(100px); display: flex; flex-direction: column; gap: 6px; }
 .fx-stats .ag-s, .fx-stats .ag-row { background: #11111bcc; }
 .fx-hint { position: absolute; bottom: 20px; left: 0; right: 0; text-align: center; font: 600 11px/16px "Geist Mono", monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+/* A shared flex: the daily-drip mark leads home; on your own stage, Share copies your public link. */
+.fx-mark { position: absolute; top: clamp(14px, 2vw, 32px); left: clamp(14px, 2vw, 32px); z-index: 2; display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; background: var(--ground); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); text-decoration: none; font: 800 18px/1 "Bricolage Grotesque", sans-serif; letter-spacing: -.02em; transition: background var(--dur-hover) var(--ease-out-expo); }
+.fx-mark img { width: 32px; height: 32px; }
+.fx-mark:hover { background: var(--surface); }
+.fx-share { position: absolute; top: clamp(14px, 2vw, 32px); right: calc(clamp(14px, 2vw, 32px) + 60px); z-index: 2; display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 16px; border: 0; background: var(--ground); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: 600 12px/1 "Geist Mono", monospace; letter-spacing: .1em; text-transform: uppercase; cursor: pointer; transition: background var(--dur-hover) var(--ease-out-expo), scale var(--dur-press) linear; }
+.fx-share:hover { background: var(--surface); }
+.fx-share:active { scale: .97; }
+/* The flex stage's sound (removable with flexSound in app.js): a speaker button; the ring swells with the sound. */
+.fx-sound { position: absolute; bottom: clamp(14px, 2vw, 32px); right: clamp(14px, 2vw, 32px); z-index: 2; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border: 0; background: var(--ground); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font: 600 12px/1 "Geist Mono", monospace; letter-spacing: .1em; text-transform: uppercase; cursor: pointer; transition: background var(--dur-hover) var(--ease-out-expo), scale var(--dur-press) linear; }
+.fx-sound:hover { background: var(--surface); }
+.fx-sound:active { scale: .97; }
+.flex.sounding .fx-sound { box-shadow: inset 0 0 0 1px var(--a1), 0 0 18px -4px var(--a1); }
+.flex .fx-ring { scale: calc(1 + var(--pulse, 0) * .14); filter: brightness(calc(1 + var(--pulse, 0) * 1.2)); }
+@media (prefers-reduced-motion: reduce) { .flex .fx-ring { scale: 1; filter: none; } }
+.share-url { display: flex; align-items: center; gap: 8px; margin-top: 10px; min-width: 0; }
+.share-url code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 10px 12px; background: var(--ground-sunken); box-shadow: inset 0 0 0 1px var(--line); font: 500 12px/16px "Geist Mono", monospace; color: var(--ink); }
 .flex .x { position: absolute; top: clamp(14px, 2vw, 32px); right: clamp(14px, 2vw, 32px); display: grid; place-items: center; width: 48px; height: 48px; border: 0; border-radius: var(--r); background: var(--ground); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); cursor: pointer; }
 @media (max-width: 900px) {
   /* A phone: the numbers under the agent, flat, and the name smaller. */
@@ -441,15 +522,15 @@ html.lite .tile, html.lite .slot:not(.hit):not(.empty) { background-image: var(-
 /* The warm core leans 3px toward the cursor. */
 .slot.hit, .today .tile.hit { translate: var(--lx, 0) var(--ly, 0); transition: translate var(--dur-slide) var(--ease-spring), box-shadow var(--dur-hover) var(--ease-out-expo); }
 /* One hover pill glides between the items of a group (tabs, choices, players). */
-.tabs, .seg, .who { position: relative; isolation: isolate; }
+.seg, .who { position: relative; isolation: isolate; }
 /* A 100px strip scaled to the item (--pw is the item's width / 100). A 1px strip was drawn as one whole
    device pixel at fractional display scaling, so at 125% it always came out 80% as wide as the item. */
 .pill { position: absolute; left: 0; top: 0; z-index: -1; width: 100px; height: 100%; background: var(--surface); transform-origin: left center; transform: translateX(var(--px, 0)) scaleX(var(--pw, 0)); opacity: var(--po, 0); /* Brief, as hover feedback should be: it reaches the hovered item in 180ms with a short tail. */
   transition: transform 180ms cubic-bezier(.25, 1, .5, 1), opacity var(--dur-hover) var(--ease-out-expo); pointer-events: none; }
 .pill.place { transition: opacity var(--dur-hover) var(--ease-out-expo); }
 .who .pill { height: 36px; }
-.tabs button:hover:not([aria-current="true"]), .seg button:hover:not([aria-checked="true"]), .who button:hover:not([aria-current="true"]) { background: none; }
-.tabs button[aria-current="true"], .seg button[aria-checked="true"], .who button[aria-current="true"] { transition: background var(--dur-slide) var(--ease-out-expo), color var(--dur-slide) var(--ease-out-expo); }
+.seg button:hover:not([aria-checked="true"]), .who button:hover:not([aria-current="true"]) { background: none; }
+.seg button[aria-checked="true"], .who button[aria-current="true"] { transition: background var(--dur-slide) var(--ease-out-expo), color var(--dur-slide) var(--ease-out-expo); }
 /* Lists cascade in: 24ms apart, eight at most. */
 .tile, .set, .person, .night { animation: rise var(--dur-enter) var(--ease-out-expo) both; animation-delay: calc(min(var(--i, 0), 8) * var(--dur-stagger)); }
 .slot { animation-delay: calc(min(var(--i, 0), 8) * var(--dur-stagger)); }
@@ -627,8 +708,6 @@ html.lite .slot.hit, html.lite .today .tile.hit { translate: none; }
   .today .tile .gn { font-size: 0; }
   .today .tile .gn .vp { font-size: 11px; }
   /* Tabs that fit five labels in 343px: plain text, smaller, no tracking. */
-  .tabs { margin: 0 14px 12px; }
-  .tabs button { flex: 1 1 auto; height: 52px; padding: 0 6px; font: 600 12px/16px Geist, sans-serif; letter-spacing: 0; text-transform: none; }
   /* Settings: the label above, the choices full width below, wrapping when long. */
   .row-set { flex-wrap: wrap; }
   .row-set .seg { width: 100%; flex-wrap: wrap; }
@@ -645,13 +724,11 @@ html.lite .slot.hit, html.lite .today .tile.hit { translate: none; }
   .seg.lv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .seg.lv button { min-width: 0; box-shadow: inset 0 0 0 .5px var(--line-strong); }
   .page { padding: 10px; gap: 10px; }
-  .head { padding: 12px 14px; column-gap: 10px; grid-template-columns: auto 1fr auto auto; }
+  .head { padding: 12px 14px; column-gap: 10px; grid-template-columns: auto 1fr auto; }
   .logo { width: 40px; height: 40px; }
   h1 { font-size: 30px; }
-  .head button.field { width: 44px; height: 44px; }
   .reset { padding: 14px 14px 0; }
   .reset .lbl { display: none; }
-  .tabs { margin-bottom: 12px; }
   .results, .today .offers, .today .thead, .today .quiet { padding-left: 14px; padding-right: 14px; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kbd { display: none; }
