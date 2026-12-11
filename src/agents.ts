@@ -37,6 +37,8 @@ export interface BoardAgent {
   background: string;
   /** "rrggbb", valorant-api's gradient for this agent; empty if unknown. */
   colors: string[];
+  /** The agent's voice line (valorant-api's media host), or null. */
+  voice: string | null;
   stats: AgentStats | null;
 }
 
@@ -111,6 +113,7 @@ export function agentBoard(names: CatalogNames | null | undefined, owned: string
       portrait: `${MEDIA}agents/${id}/fullportrait.png`,
       background: `${MEDIA}agents/${id}/background.png`,
       colors: look?.colors ?? [],
+      voice: look?.voice ?? null,
       stats: statsOf(played.get(id) ?? []),
     };
   });

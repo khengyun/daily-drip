@@ -12,7 +12,7 @@ import { log } from "./log.ts";
 export const FANDOM_WIKI = "https://valorant.fandom.com/wiki/";
 export const FANDOM_API = "https://valorant.fandom.com/api.php";
 const FANDOM_BATCH = 50; // MediaWiki's limit of titles per query
-const USER_AGENT = "daily-drip (self-hosted Discord shop bot)";
+export const USER_AGENT = "daily-drip (self-hosted Discord shop bot)";
 
 export interface OfferLinks {
   fandom: string;

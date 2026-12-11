@@ -8,6 +8,7 @@ import { writeFileAtomic } from "./files.ts";
 import { type Http, NetworkError } from "./http.ts";
 import { type FandomTitles, resolveFandomTitles } from "./links.ts";
 import { log } from "./log.ts";
+import { allowedVoice, resolveAgentVoices } from "./voices.ts";
 import { UnexpectedResponseError } from "./riot/auth.ts";
 
 export const VERSION_URL = "https://valorant-api.com/v1/version";
@@ -19,7 +20,7 @@ export const AGENTS_URL = "https://valorant-api.com/v1/agents?isPlayableCharacte
 export const RANKS_URL = "https://valorant-api.com/v1/competitivetiers";
 export const DEFAULT_CATALOG_FILE = "data/catalog.json";
 /** Bump when the cached shape changes, so an older catalog.json is fetched again. */
-export const CATALOG_SCHEMA = 10;
+export const CATALOG_SCHEMA = 11;
 
 export interface GameVersion {
   version: string;
@@ -62,7 +63,7 @@ export interface CatalogNames {
   /** Each agent's ability names by slot (grenade C, ability1 Q, ability2 E = signature, ultimate X), by lowercase agent UUID. */
   abilities?: Record<string, Partial<Record<AbilitySlot, string>>>;
   /** Each agent's role and backdrop colours (valorant-api's gradient, "rrggbb"), by lowercase agent UUID. */
-  agentLooks?: Record<string, { role: string | null; roleIcon: string | null; colors: string[] }>;
+  agentLooks?: Record<string, { role: string | null; roleIcon: string | null; colors: string[]; voice?: string | null }>;
 }
 
 export type AbilitySlot = "grenade" | "ability1" | "ability2" | "ultimate";
@@ -222,6 +223,14 @@ export async function refreshCatalog(
       optional(RANKS_URL, "rank names"),
     ]);
     const names = maps.data && agents.data && ranks.data ? buildNames(maps.data, agents.data, ranks.data, weapons.data) : null;
+    // Voice lines for the flex page, from the Fandom wiki (valorant-api's own, if it ever has them again, win).
+    if (names) {
+      const voices = await resolveAgentVoices(http, names.agents);
+      for (const [id, url] of Object.entries(voices ?? {})) {
+        const look = names.agentLooks?.[id];
+        if (look && !look.voice) look.voice = url;
+      }
+    }
     const entries = buildCatalogEntries(weapons.data, tiers.data, themes.data);
     // Only collections of store skins: the daily shop never offers the others.
     const collections = [...new Set(Object.values(entries.skins).flatMap((s) => (s.tier !== null && s.collection ? [s.collection] : [])))];
@@ -292,7 +301,10 @@ export function buildNames(maps: unknown, agents: unknown, ranks: unknown, weapo
     if (uuid) {
       const role = field(agent, "role");
       const colors = asArray(field(agent, "backgroundGradientColors")).flatMap((c) => (typeof c === "string" && /^[0-9a-f]{6}/i.test(c) ? [c.slice(0, 6).toLowerCase()] : []));
-      (names.agentLooks as NonNullable<CatalogNames["agentLooks"]>)[uuid.toLowerCase()] = { role: text(field(role, "displayName")) ?? null, roleIcon: text(field(role, "displayIcon")) ?? null, colors };
+      // The agent's voice line, when valorant-api has one (its media host only; none at the moment).
+      const wave = text(field(asArray(field(field(agent, "voiceLine"), "mediaList"))[0], "wave"));
+      const voice = wave?.startsWith("https://media.valorant-api.com/") ? allowedVoice(wave) : null;
+      (names.agentLooks as NonNullable<CatalogNames["agentLooks"]>)[uuid.toLowerCase()] = { role: text(field(role, "displayName")) ?? null, roleIcon: text(field(role, "displayIcon")) ?? null, colors, voice };
     }
     const slots: Partial<Record<AbilitySlot, string>> = {};
     for (const a of asArray(field(agent, "abilities"))) {

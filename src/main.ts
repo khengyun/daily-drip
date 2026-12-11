@@ -335,6 +335,20 @@ const web =
             return recapActions.trigger(userId, action);
           },
         },
+        sharing: {
+          get: (userId) => state.accounts[userId]?.shareFlex === true,
+          set: async (userId, on) => {
+            const account = state.accounts[userId];
+            if (!account) return;
+            account.shareFlex = on;
+            await saveState(state);
+          },
+          riotName: riotNameOf,
+          find: (riotName) => {
+            const wanted = riotName.toLowerCase();
+            return Object.values(state.accounts).find((a) => a.shareFlex === true && a.riotName?.toLowerCase() === wanted)?.discordUserId ?? null;
+          },
+        },
         palette: palettes.get,
         paletteVersion: palettes.version,
         webDir: "web",

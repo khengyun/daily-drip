@@ -101,7 +101,10 @@ const cachedCatalog = (version = GAME_VERSION): Catalog => ({
 // One Fandom query for both store collections: Imperium has a page, Celestial doesn't.
 const FANDOM_QUERY = `${FANDOM_API}?${new URLSearchParams({ action: "query", format: "json", redirects: "1", titles: "Imperium Collection|Celestial Collection" })}`;
 
+const VOICE_QUERY = "https://valorant.fandom.com/api.php?action=query&format=json&prop=imageinfo&iiprop=url&titles=File%3AJettPick.mp3";
+const JETT_VOICE = "https://static.wikia.nocookie.net/valorant/images/x/xx/JettPick.mp3/revision/latest?cb=1";
 const catalogRoutes = {
+  [VOICE_QUERY]: () => Response.json({ query: { pages: { "5": { title: "File:JettPick.mp3", imageinfo: [{ url: JETT_VOICE }] } } } }),
   [WEAPONS_URL]: () => Response.json({ status: 200, data: weaponsData }),
   [TIERS_URL]: () => Response.json({ status: 200, data: tiersData }),
   [THEMES_URL]: () => Response.json({ status: 200, data: themesData }),
@@ -124,8 +127,10 @@ describe("refreshCatalog", () => {
     const { http, urls } = fakeHttp(catalogRoutes);
     const patched = { ...GAME_VERSION, version: "13.11.00.1" };
     const catalog = await refreshCatalog(http, patched, cachedCatalog(), catalogFile);
-    expect(urls().sort()).toEqual([AGENTS_URL, FANDOM_QUERY, MAPS_URL, RANKS_URL, TIERS_URL, THEMES_URL, WEAPONS_URL].sort());
+    expect(urls().sort()).toEqual([AGENTS_URL, FANDOM_QUERY, MAPS_URL, RANKS_URL, TIERS_URL, THEMES_URL, VOICE_QUERY, WEAPONS_URL].sort());
     expect(catalog?.fandom).toEqual({ Imperium: "Imperium Collection", Celestial: null });
+    // Jett's select line from the wiki, kept with her look.
+    expect(catalog?.names?.agentLooks?.["add6443a-41bd-e414-f6ad-e58d267f4e95"]?.voice).toBe(JETT_VOICE);
     expect(catalog?.gameVersion.version).toBe("13.11.00.1");
     expect(catalog?.prices).toBeNull();
     expect((await loadCatalog(catalogFile))?.gameVersion.version).toBe("13.11.00.1");
@@ -223,4 +228,16 @@ test("refreshCatalog: failing name lists leave names null and mark the catalog i
   const ok = await refreshCatalog(fakeHttp({ ...catalogRoutes, ...linkRoutes() }).http, GAME_VERSION, null, catalogFile);
   expect(ok?.names?.maps["/Game/Maps/Ascent/Ascent"]).toBe("Ascent");
   expect(ok?.incomplete).toBe(false);
+});
+
+test("buildNames: an agent's voice line is kept only from valorant-api's media host", () => {
+  const agent = (uuid: string, wave: unknown) => ({ uuid, displayName: "A", role: null, backgroundGradientColors: [], abilities: [], voiceLine: wave === undefined ? null : { mediaList: [{ wave }] } });
+  const names = buildNames(null, [
+    agent("a1", "https://media.valorant-api.com/sounds/x.wav"),
+    agent("a2", "https://evil.example/x.wav"),
+    agent("a3", undefined),
+  ], []);
+  expect(names.agentLooks?.a1?.voice).toBe("https://media.valorant-api.com/sounds/x.wav");
+  expect(names.agentLooks?.a2?.voice).toBeNull();
+  expect(names.agentLooks?.a3?.voice).toBeNull();
 });

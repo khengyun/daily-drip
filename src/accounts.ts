@@ -41,6 +41,8 @@ export interface LinkedAccount {
   role: AccountRole;
   /** A member's sign-in and shop state; null for the owner and before a member's link completes. */
   member: MemberRuntime | null;
+  /** "Share my flex": their #1 agent's card is public at /?flex=Name-TAG. Off unless they turn it on. */
+  shareFlex?: boolean;
 }
 
 export type AccountRegistry = Record<string, LinkedAccount>;

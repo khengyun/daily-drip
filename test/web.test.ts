@@ -95,3 +95,73 @@ test("a picture's palette: its strongest saturated hues, strongest first; grey a
   for (let i = 0; i < 10; i++) silver.set([200, 204, 212, 255], i * 4);
   expect(paletteFrom(silver)).toEqual(["c8ccd4"]);
 });
+
+// ---------- a shared flex: public, opt-in, and nothing but the flex ----------
+
+function flexSetup(sharedNow: boolean) {
+  const OTHER = "123456789012345679";
+  const JETT = "add6443a-41bd-e414-f6ad-e58d267f4e95";
+  const cat = { skins: {}, tiers: {}, names: { maps: {}, agents: { [JETT]: "Jett" }, ranks: {}, agentLooks: { [JETT]: { role: "Duelist", roleIcon: null, colors: ["aabbcc"] } } } } as never;
+  const shop = { currentSnapshot: () => null, runShop: async () => { throw new Error("no"); }, getWishlist: () => ["Reaver Vandal"], setWishlist: async () => {} };
+  const snap = { fetchedAt: "", expiresAt: "2030-01-01T00:00:00.000Z", hash: "", offers: [{ levelUuid: "c", name: "Prime Classic", iconUrl: null, vp: 875, tier: null }], owned: ["Reaver Knife"], agents: [JETT] };
+  const row = (i: number) => ({ matchId: `m${i}`, at: `2026-01-0${i}T00:00:00Z`, queue: "competitive", map: "Ascent", puuid: "secret-puuid-1", riotName: "Tester#EUW", agent: "Jett", result: "win" as const, kills: 20, deaths: 10, assists: 5, acs: 250, adr: 150, hs: 25, rounds: 22 });
+  const shared = new Set(sharedNow ? [USER] : []);
+  const names: Record<string, string> = { [USER]: "Tester#EUW", [OTHER]: "Other#NA1" };
+  const web = createWeb({
+    baseUrl: "https://drip.example.com", key: KEY, catalog: () => cat, shopFor: (id) => (id in names ? shop : null), snapshotOf: () => snap, webDir: "web", fontDir: "fonts", now: () => 1_800_000_000_000,
+    shops: () => [], matches: async () => [row(1), row(2), row(3)], puuidOf: () => "secret-puuid-1",
+    settings: { get: () => ({ recap: null, recapsOn: false, dead: false }), act: async () => "ok" },
+    sharing: {
+      get: (id) => shared.has(id),
+      set: async (id, on) => void (on ? shared.add(id) : shared.delete(id)),
+      riotName: (id) => names[id] ?? null,
+      find: (name) => Object.entries(names).find(([id, n]) => shared.has(id) && n.toLowerCase() === name.toLowerCase())?.[0] ?? null,
+    },
+  });
+  const call = (path: string, init: RequestInit = {}) => web.handle(new Request(`https://drip.example.com${path}`, init));
+  return { call };
+}
+
+test("a shared flex is public and holds only the flex: Riot ID, the #1 agent and its numbers", async () => {
+  const x = flexSetup(true);
+  // Any case works; no session needed.
+  for (const id of ["Tester-EUW", "tester-euw"]) {
+    const res = await x.call(`/api/flex?id=${id}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=300");
+    const text = await res.text();
+    // Nothing private, anywhere in the answer.
+    for (const word of ["puuid", "secret-puuid", USER, "Reaver", "Prime Classic", "wishlist", "offers", "shard"]) expect(text).not.toContain(word);
+    const body = JSON.parse(text);
+    expect(Object.keys(body).sort()).toEqual(["agent", "agents", "riotName", "stats"]);
+    expect(body.riotName).toBe("Tester#EUW");
+    expect(body.agent).toMatchObject({ name: "Jett", role: "Duelist", voice: null });
+    expect(Object.keys(body.agent).sort()).toEqual(["background", "colors", "icon", "id", "name", "portrait", "role", "roleIcon", "voice"]);
+    expect(Object.keys(body.stats).sort()).toEqual(["acs", "adr", "assists", "bestMap", "form", "games", "hs", "kd", "kills", "winRate", "wins"]);
+    expect(body.stats).toMatchObject({ games: 3, wins: 3, winRate: 1, kd: 2 });
+    expect(body.agents).toEqual([{ id: "add6443a-41bd-e414-f6ad-e58d267f4e95", name: "Jett", icon: null, games: 3 }]);
+  }
+});
+
+test("a flex that isn't shared and a name nobody has get the same 404", async () => {
+  const off = flexSetup(false);
+  const notShared = await off.call("/api/flex?id=Tester-EUW");
+  const unknown = await off.call("/api/flex?id=Nobody-0000");
+  const nonsense = await off.call("/api/flex?id=x");
+  expect([notShared.status, unknown.status, nonsense.status]).toEqual([404, 404, 404]);
+  const bodies = await Promise.all([notShared.text(), unknown.text(), nonsense.text()]);
+  expect(new Set(bodies).size).toBe(1);
+  // Another linked player who never turned sharing on: also hidden.
+  expect((await flexSetup(true).call("/api/flex?id=Other-NA1")).status).toBe(404);
+});
+
+test("sharing is off until the player turns it on in settings, which gives the ?flex= link", async () => {
+  const x = flexSetup(false);
+  const auth = { authorization: `Bearer ${makeToken(KEY, "s", USER, 1_900_000_000_000)}` };
+  expect(((await (await x.call("/api/settings", { headers: auth })).json()) as { share: unknown }).share).toEqual({ on: false, known: true, url: null });
+  const on = (await (await x.call("/api/settings", { method: "POST", headers: auth, body: JSON.stringify({ action: "share-on" }) })).json()) as { share: unknown };
+  expect(on.share).toEqual({ on: true, known: true, url: "https://drip.example.com/?flex=Tester-EUW" });
+  expect((await x.call("/api/flex?id=Tester-EUW")).status).toBe(200);
+  await x.call("/api/settings", { method: "POST", headers: auth, body: JSON.stringify({ action: "share-off" }) });
+  expect((await x.call("/api/flex?id=Tester-EUW")).status).toBe(404);
+});

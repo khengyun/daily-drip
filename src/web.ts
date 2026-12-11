@@ -14,7 +14,7 @@ import type { Catalog } from "./catalog.ts";
 import type { UserShop } from "./commands.ts";
 import type { MatchRow } from "./matchLog.ts";
 import type { ShopSnapshot } from "./shop.ts";
-import { agentBoard } from "./agents.ts";
+import { agentBoard, type AgentBoard } from "./agents.ts";
 import { log } from "./log.ts";
 import { S, type Strings } from "./strings.ts";
 import { addEntry, MAX_ENTRIES, removeEntry } from "./wishlist.ts";
@@ -42,6 +42,14 @@ export interface WebDeps {
   settings: {
     get: (userId: string) => { recap: { enabled: boolean; trigger: string; tier: string } | null; recapsOn: boolean; dead: boolean };
     act: (userId: string, action: "on" | "off" | "presence" | "poll" | "leave") => Promise<string>;
+  };
+  /** Public flex pages: who shares theirs (opt-in, off by default), and the Riot ID each is known by. */
+  sharing?: {
+    get: (userId: string) => boolean;
+    set: (userId: string, on: boolean) => Promise<void>;
+    riotName: (userId: string) => string | null;
+    /** The user who shares their flex under this Riot ID (any case), or null. */
+    find: (riotName: string) => string | null;
   };
   /** Folder with index.html and app.js. */
   webDir: string;
@@ -86,12 +94,12 @@ const PAGE_STRINGS = [
   "actResetting",
   "stagePlay", "stageSize", "stageSound", "stageMute",
   "stageAdd", "stageOn", "stageInShops", "stageYou", "stageOwned", "stageLevels", "stageLevel", "stageBase", "stageNoVideo", "stageClose",
-  "navWishlist", "navCollection", "navShops", "navStats", "navAgents", "navSettings", "agTitle", "agTop", "agOwned", "agOwnedGuess", "agGames", "agWin", "agKd", "agAcs", "agHs", "agAdr", "agKills", "agAssists", "agWins", "agBestMap", "agForm", "agNoGames", "agFlex", "agDrag", "colTitle", "colOwned", "colNone", "colOwnedMark", "shopsTitle", "shopsNone", "shopsYou", "nightTitle", "nightLeft", "statsTitle", "statsNone", "statsEveryone", "statsMatches", "statsWin", "statsAcs", "statsKd", "statsHs", "statsAcsChart", "statsAgents", "statsMaps", "setTitle", "setRecaps", "setRecapsHint", "setOn", "setOff", "setTrigger", "setPresence", "setPoll", "setLeave", "setNotOnRoster", "setJoin", "setDead", "setLinked",
+  "navWishlist", "navCollection", "navShops", "navStats", "navAgents", "navSettings", "agTitle", "agTop", "agOwned", "agOwnedGuess", "agGames", "agWin", "agKd", "agAcs", "agHs", "agAdr", "agKills", "agAssists", "agWins", "agBestMap", "agForm", "agNoGames", "agFlex", "agDrag", "navSearch", "flexShare", "flexCopy", "flexCopied", "flexTurnOn", "flexNotShared", "flexPlay", "setShare", "setShareHint", "setShareNoName", "colTitle", "colOwned", "colNone", "colOwnedMark", "shopsTitle", "shopsNone", "shopsYou", "nightTitle", "nightLeft", "statsTitle", "statsNone", "statsEveryone", "statsMatches", "statsWin", "statsAcs", "statsKd", "statsHs", "statsAcsChart", "statsAgents", "statsMaps", "setTitle", "setRecaps", "setRecapsHint", "setOn", "setOff", "setTrigger", "setPresence", "setPoll", "setLeave", "setNotOnRoster", "setJoin", "setDead", "setLinked",
 ] as const satisfies readonly (keyof Strings)[];
 
 /** No scripts or connections but our own; pictures from valorant-api; never framed. */
 const SECURITY_HEADERS = {
-  "content-security-policy": `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${MEDIA}; media-src ${VIDEO}; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+  "content-security-policy": `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${MEDIA}; media-src ${VIDEO}; connect-src 'self' ${MEDIA} https://static.wikia.nocookie.net; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
 };
@@ -149,8 +157,36 @@ export function webSkins(catalog: Catalog | null, palette?: (url: string | null)
   return [...out.values()].sort((a, b) => a.n.localeCompare(b.n));
 }
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...SECURITY_HEADERS } });
+const json = (body: unknown, status = 200, cache = "no-store") =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": cache, ...SECURITY_HEADERS } });
+
+/** A Riot ID as a flex link's id: "Name#TAG" becomes "Name-TAG". */
+export const flexId = (riotName: string) => riotName.replace(/#(?=[^#]*$)/, "-");
+/** And back: the last "-" starts the tag. Null for anything that can't be a Riot ID. */
+export function riotNameOfFlexId(id: string): string | null {
+  const at = id.lastIndexOf("-");
+  if (id.length > 40 || at < 1 || at === id.length - 1) return null;
+  return `${id.slice(0, at)}#${id.slice(at + 1)}`;
+}
+
+/** What a public flex page may show: the Riot ID, the #1 agent's look and numbers, and the agents played.
+ *  Built field by field, so nothing else (PUUID, Discord ids, shop, wishlist) can slip in. Pure. */
+export function publicFlex(board: AgentBoard, riotName: string) {
+  const top = board.agents.find((a) => a.id === board.top) ?? board.agents[0] ?? null;
+  const s = top?.stats ?? null;
+  return {
+    riotName,
+    agent: top && { id: top.id, name: top.name, role: top.role, roleIcon: top.roleIcon, icon: top.icon, portrait: top.portrait, background: top.background, colors: top.colors, voice: top.voice },
+    stats: s && {
+      games: s.games, wins: s.wins, winRate: s.winRate, kd: s.kd, acs: s.acs, hs: s.hs, adr: s.adr, kills: s.kills, assists: s.assists,
+      bestMap: s.bestMap && { name: s.bestMap.name, games: s.bestMap.games, winRate: s.bestMap.winRate },
+      form: [...s.form],
+    },
+    agents: board.agents.map((a) => ({ id: a.id, name: a.name, icon: a.icon, games: a.stats?.games ?? 0 })),
+  };
+}
+/** One answer for "nobody by that name" and "not shared", so the page can't tell who uses the bot. */
+const NOT_SHARED = { error: "not shared" };
 
 export interface Web {
   handle(req: Request): Promise<Response>;
@@ -210,6 +246,14 @@ export function createWeb(deps: WebDeps): Web {
     };
   };
 
+  /** This person's flex sharing: on or off, and their public link while on (it needs their Riot ID). */
+  const shareOf = (userId: string) => {
+    if (!deps.sharing) return undefined;
+    const on = deps.sharing.get(userId);
+    const riotName = deps.sharing.riotName(userId);
+    return { on, known: Boolean(riotName), url: on && riotName ? `${deps.baseUrl}/?flex=${encodeURIComponent(flexId(riotName))}` : null };
+  };
+
   async function file(path: string, type: string, cache: string): Promise<Response> {
     const body = await readFile(path).catch(() => null);
     return body ? new Response(body, { headers: { "content-type": type, "cache-control": cache, ...SECURITY_HEADERS } }) : new Response("not found", { status: 404 });
@@ -233,6 +277,16 @@ export function createWeb(deps: WebDeps): Web {
       if (req.method === "GET" && (path === "/logo.png" || path === "/favicon.png")) return await file(join(deps.webDir, path.slice(1)), "image/png", "public, max-age=86400");
       if (req.method === "GET" && FONT_FILE.test(path)) return await file(join(deps.fontDir, path.slice("/fonts/".length)), "font/ttf", "public, max-age=2592000, immutable");
       if (req.method === "GET" && path === "/api/strings") return json(Object.fromEntries(PAGE_STRINGS.map((k) => [k, S()[k]])));
+      if (req.method === "GET" && path === "/api/flex") {
+        const id = (new URL(req.url).searchParams.get("id") ?? "").slice(0, 41);
+        const riotName = riotNameOfFlexId(id);
+        const userId = riotName && deps.sharing ? deps.sharing.find(riotName) : null;
+        const owner = userId ? deps.shopFor(userId) : null;
+        const shownName = userId ? deps.sharing?.riotName(userId) : null;
+        if (!userId || !owner || !shownName || !deps.sharing?.get(userId)) return json(NOT_SHARED, 404);
+        const board = agentBoard(deps.catalog()?.names, deps.snapshotOf(owner)?.agents, await deps.matches(), deps.puuidOf?.(userId) ?? null);
+        return json(publicFlex(board, shownName), 200, "public, max-age=300");
+      }
       if (req.method === "POST" && path === "/api/session") {
         const body = (await req.json().catch(() => null)) as { link?: unknown } | null;
         const link = typeof body?.link === "string" ? readToken(deps.key, "l", body.link, now()) : null;
@@ -266,12 +320,20 @@ export function createWeb(deps: WebDeps): Web {
         }
         if (path === "/api/stats" && req.method === "GET") return json(await deps.matches());
         if (path === "/api/agents" && req.method === "GET") {
-          return json(agentBoard(deps.catalog()?.names, deps.snapshotOf(shop)?.agents, await deps.matches(), deps.puuidOf?.(userId) ?? null));
+          const share = shareOf(userId);
+          return json({ ...agentBoard(deps.catalog()?.names, deps.snapshotOf(shop)?.agents, await deps.matches(), deps.puuidOf?.(userId) ?? null), ...(share ? { share } : {}) });
         }
-        if (path === "/api/settings" && req.method === "GET") return json(deps.settings.get(userId));
+        if (path === "/api/settings" && req.method === "GET") {
+          const share = shareOf(userId);
+          return json({ ...deps.settings.get(userId), ...(share ? { share } : {}) });
+        }
         if (path === "/api/settings" && req.method === "POST") {
           const body = (await req.json().catch(() => null)) as { action?: unknown } | null;
           const action = body?.action;
+          if ((action === "share-on" || action === "share-off") && deps.sharing) {
+            await deps.sharing.set(userId, action === "share-on");
+            return json({ ...deps.settings.get(userId), share: shareOf(userId) });
+          }
           if (action !== "on" && action !== "off" && action !== "presence" && action !== "poll" && action !== "leave") return json({ error: "unknown action" }, 400);
           const message = await deps.settings.act(userId, action);
           return json({ ...deps.settings.get(userId), message });
